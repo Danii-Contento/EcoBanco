@@ -25,7 +25,6 @@ export function MarketplaceProductCard({
   const categoryOption = getCategoryOption(category);
   const zoneLabel =
     extractNeighborhoodZone(product.sellerAddress) || "Barrio local";
-  const hasSubsidyVouchers = Number(product.sellerFreeDeliveries ?? 0) > 0;
 
   return (
     <article className="rounded-3xl bg-surface dark:bg-[#182822] border-2 border-earth-border dark:border-oro/30 shadow-warm-card hover:shadow-warm-lg dark:shadow-none overflow-hidden flex flex-col transition-all duration-200">
@@ -57,11 +56,7 @@ export function MarketplaceProductCard({
         </div>
 
         <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-sol dark:bg-oro text-ink dark:text-bosque text-xs font-extrabold shadow">
-          <span>
-            {hasSubsidyVouchers
-              ? "🏪 Retiro gratis · Bono Bs 5 envío"
-              : "🏪 Retiro gratis en puesto"}
-          </span>
+          <span>🏪 Retiro gratis en puesto</span>
         </span>
       </div>
 

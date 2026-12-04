@@ -72,21 +72,21 @@ export const MERCHANT_PLANS: Record<
     name: "Plan Base",
     priceBs: 0,
     vouchers: 0,
-    summary: "Catálogo Modo Megas, 0% comisión, Pick-up Bs 0 y 1 valoración/mes.",
+    summary: "Catálogo móvil, 0% comisión, retiro gratis (0 Bs) y 1 valoración/mes.",
   },
   impulso: {
     name: "Plan Impulso",
     priceBs: 45,
     vouchers: 3,
     summary:
-      "3 bonos de Bs 5 para co-subsidiar envíos + valoración semanal + Ficha Pre-Ocular prioritaria.",
+      "Mayor visibilidad en tu zona + resumen semanal del negocio + prioridad en soporte.",
   },
   aliado_pro: {
     name: "Plan Aliado Pro",
     priceBs: 95,
     vouchers: 5,
     summary:
-      "5 bonos de Bs 5 + acceso a Compras Grupales B2B + sello verificado en el barrio.",
+      "Sello Aliado verificado + posicionamiento destacado + reportes detallados.",
   },
 };
 
@@ -1964,15 +1964,9 @@ export class Web2EcoBancoRepository {
     const buyerMotes = Number(activeBuyer.motes_balance ?? 0);
     const buyerFiatBs = Number(activeBuyer.fiat_balance_bs ?? 0);
 
-    // Co-subsidio de puesto (Plan Impulso/Aliado Pro) si envía en Tramo 1-3
-    const sellerFreeVouchers = Number(
-      sellerAccount?.free_deliveries_remaining ?? 0
-    );
-    const sellerSubsidyBs =
-      fulfillmentMode === "external_delivery" && sellerFreeVouchers > 0
-        ? Math.min(5, deliveryFeeBs)
-        : 0;
-    const usedFreeDelivery = sellerSubsidyBs > 0;
+    // El envío externo opcional se paga íntegro según tramo (sin descuento promocional en marketplace)
+    const sellerSubsidyBs = 0;
+    const usedFreeDelivery = false;
 
     // Co-pago circular opcional con MOTES en envíos (máx 5 MOTES)
     const remainingDeliveryAfterSeller = Math.max(
@@ -2032,12 +2026,6 @@ export class Web2EcoBancoRepository {
       fiat_balance_bs: nextBuyerFiat,
       ...(motesUsed > 0 ? { mote_cycles_idle: 0 } : {}),
     });
-
-    if (sellerAccount && usedFreeDelivery) {
-      await supabaseTables.updateUser(sellerAccount.id, {
-        free_deliveries_remaining: Math.max(0, sellerFreeVouchers - 1),
-      });
-    }
 
     const orderRow: Order = {
       id: orderId,

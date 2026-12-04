@@ -180,11 +180,11 @@ function buildPersonalizedTips(params: {
     title:
       marginPct < 25
         ? "Protege tu margen neto separando caja del hogar"
-        : `Margen sólido (${marginPct}%): optimiza compras grupales`,
+        : `Margen sólido (${marginPct}%): prioriza tus productos más vendidos`,
     actionText:
       marginPct < 25
         ? "Registra retiros familiares aparte de tus compras de insumos y aprovecha el 0% comisión de EcoBanco frente a apps que cobran 20%–30%."
-        : "Únete a compras colectivas de insumos con puestos vecinos para bajar costos 6%–10% manteniendo precios justos en el barrio.",
+        : "Identifica los 3 productos que rotan más rápido cada semana y destina tu excedente a reponerlos primero sin inmovilizar capital.",
     capsuleTitle: "Micro-cápsula: Regla de oro caja del puesto vs. hogar",
     capsuleSummary:
       "Asignarte un monto fijo diario para gastos del hogar protege el capital de reposición de tu puesto y evita descapitalizarte.",

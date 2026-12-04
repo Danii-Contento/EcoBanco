@@ -17,7 +17,7 @@ export function EcoBancoFlowDiagram() {
   return (
     <section
       aria-label="¿Cómo funciona EcoBanco?"
-      className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-8"
+      className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-stone-900 sm:p-8"
     >
       <div className="mb-6 max-w-3xl space-y-1.5">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-stone-700 dark:bg-stone-800 dark:text-stone-300">

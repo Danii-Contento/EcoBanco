@@ -85,7 +85,7 @@ export default function DemoHubPage() {
   };
 
   return (
-    <div className="min-h-screen eco-page font-sans px-4 py-8 sm:px-6">
+    <div className="min-h-screen overflow-x-hidden eco-page font-sans px-4 py-6 sm:px-6 sm:py-8">
       <main className="mx-auto max-w-5xl space-y-6">
         {/* Barra superior */}
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -155,11 +155,7 @@ export function QuickOrderModal({
     ZONE_TIERS.find((z) => z.tier === zoneTier) ?? ZONE_TIERS[0];
   const baseDeliveryFeeBs =
     fulfillmentMode === "pickup" ? 0 : selectedTierObj.feeBs;
-  const sellerVoucherDiscountBs =
-    fulfillmentMode === "external_delivery" &&
-    Number(product?.sellerFreeDeliveries ?? 0) > 0
-      ? Math.min(5, baseDeliveryFeeBs)
-      : 0;
+  const sellerVoucherDiscountBs = 0;
 
   const buyerFiatBs = Number(buyer?.fiatBs ?? 0);
   const buyerMotes = Number(buyer?.motes ?? 0);
@@ -544,13 +540,6 @@ export function QuickOrderModal({
                       </button>
                     ))}
                   </div>
-
-                  {sellerVoucherDiscountBs > 0 && (
-                    <p className="text-[11px] font-extrabold eco-text-green">
-                      🎉 Este puesto co-subsidia Bs {sellerVoucherDiscountBs} de tu
-                      envío con su Plan Aliado.
-                    </p>
-                  )}
 
                   {maxCopayMotes > 0 && (
                     <label className="flex items-center gap-2 text-xs font-bold eco-text cursor-pointer">

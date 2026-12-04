@@ -1409,12 +1409,12 @@ export default function PanelCaseritaPage() {
             {/* Navegación en 3 pestañas grandes */}
             <nav
               aria-label="Secciones del puesto"
-              className="no-print grid grid-cols-3 gap-2 p-1.5 rounded-2xl eco-inset"
+              className="no-print grid grid-cols-3 gap-1.5 sm:gap-2 p-1 sm:p-1.5 rounded-2xl eco-inset"
             >
               <button
                 type="button"
                 onClick={() => setCaseritaTab("pedidos")}
-                className={`min-h-[54px] px-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 ${
+                className={`min-h-[52px] px-1.5 sm:px-2.5 py-2 rounded-xl text-[11px] sm:text-sm font-extrabold transition flex items-center justify-center gap-1 sm:gap-1.5 ${
                   caseritaTab === "pedidos"
                     ? "bg-gradient-to-r from-oro to-brillo text-bosque shadow"
                     : "eco-text-muted hover:eco-text"
@@ -1422,7 +1422,7 @@ export default function PanelCaseritaPage() {
               >
                 <span>📦 Pedidos</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                  className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold ${
                     activeOrdersCount > 0
                       ? "bg-brote text-bosque"
                       : "bg-oro/20 eco-text-gold"
@@ -1437,14 +1437,14 @@ export default function PanelCaseritaPage() {
               <button
                 type="button"
                 onClick={() => setCaseritaTab("puesto")}
-                className={`min-h-[54px] px-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 ${
+                className={`min-h-[52px] px-1.5 sm:px-2.5 py-2 rounded-xl text-[11px] sm:text-sm font-extrabold transition flex items-center justify-center gap-1 sm:gap-1.5 ${
                   caseritaTab === "puesto"
                     ? "bg-gradient-to-r from-brote to-[#5cd060] text-bosque shadow"
                     : "eco-text-muted hover:eco-text"
                 }`}
               >
-                <span>🏪 Mi Puesto</span>
-                <span className="px-2 py-0.5 rounded-full bg-bosque/15 dark:bg-bosque/40 text-[11px] font-extrabold">
+                <span>🏪 Puesto</span>
+                <span className="px-1.5 sm:px-2 py-0.5 rounded-full bg-bosque/15 dark:bg-bosque/40 text-[10px] sm:text-[11px] font-extrabold">
                   {myProducts.length}
                 </span>
               </button>
@@ -1452,7 +1452,7 @@ export default function PanelCaseritaPage() {
               <button
                 type="button"
                 onClick={() => setCaseritaTab("valoracion")}
-                className={`min-h-[54px] px-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 ${
+                className={`min-h-[52px] px-1.5 sm:px-2.5 py-2 rounded-xl text-[11px] sm:text-sm font-extrabold transition flex items-center justify-center gap-1 sm:gap-1.5 ${
                   caseritaTab === "valoracion"
                     ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-bosque shadow"
                     : "eco-text-muted hover:eco-text"
