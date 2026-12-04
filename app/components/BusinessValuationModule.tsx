@@ -195,7 +195,7 @@ export function BusinessValuationModule({
               <Calculator className="h-3.5 w-3.5" />
               Capa 1 · Calculadora de mi Negocio
             </span>
-            <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-2xl">
+            <h2 className="font-brand text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-2xl">
               ¿Cuánto vale mi negocio hoy?
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400">

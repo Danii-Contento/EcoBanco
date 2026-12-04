@@ -107,7 +107,7 @@ export default function DemoHubPage() {
             <Sparkles className="h-3.5 w-3.5" />
             MVP Independiente · Daniel René Cabrera Rivero
           </span>
-          <h1 className="mt-2 text-2xl font-black tracking-tight text-stone-900 dark:text-stone-100 sm:text-3xl">
+          <h1 className="font-brand mt-2 text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-3xl">
             Prueba EcoBanco en 1 clic por cada actor del ecosistema
           </h1>
           <p className="mt-1.5 max-w-3xl text-sm text-stone-600 dark:text-stone-400">

@@ -23,8 +23,8 @@ export default function HomePage() {
       <SessionResetOnHome />
 
       <div className="mx-auto max-w-5xl space-y-6 sm:space-y-8">
-        {/* Encabezado sutil: Logo protagonista + Acceso Demo en 1 clic */}
-        <header className="flex flex-wrap items-center justify-between gap-3">
+        {/* Encabezado sutil: Logo oficial protagonista + Acceso Demo en 1 clic */}
+        <header className="flex items-center justify-between gap-3">
           <EcoBancoLogo />
 
           <Link
@@ -46,7 +46,7 @@ export default function HomePage() {
                 <Leaf className="h-3.5 w-3.5 shrink-0" />
                 EcoBanco Bolivia · Comercio de Barrio y Economía Circular
               </div>
-              <h1 className="text-2xl font-black tracking-tight text-stone-900 dark:text-stone-100 sm:text-4xl">
+              <h1 className="font-brand text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-4xl">
                 Comercio vecinal con{" "}
                 <span className="text-emerald-700 dark:text-emerald-400">
                   0% de comisión
@@ -135,7 +135,7 @@ export default function HomePage() {
             <span className="inline-block rounded-full bg-emerald-700 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white">
               Capa 1 · Venta directa y evaluación crediticia
             </span>
-            <h2 className="text-xl font-black text-stone-900 dark:text-stone-100 sm:text-2xl">
+            <h2 className="font-brand text-xl font-extrabold text-stone-900 dark:text-stone-100 sm:text-2xl">
               Plataforma digital sin comisiones para puestos y vecinos
             </h2>
             <p className="max-w-3xl text-sm text-stone-600 dark:text-stone-400">
@@ -187,7 +187,7 @@ export default function HomePage() {
             <span className="inline-block rounded-full bg-amber-600 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white">
               Capa 2 · Economía circular y cashback con MOTES
             </span>
-            <h2 className="text-xl font-black text-stone-900 dark:text-stone-100 sm:text-2xl">
+            <h2 className="font-brand text-xl font-extrabold text-stone-900 dark:text-stone-100 sm:text-2xl">
               Puntos vecinales por compras y reciclaje (MOTES)
             </h2>
             <p className="max-w-3xl text-sm text-stone-600 dark:text-stone-400">
@@ -230,7 +230,7 @@ export default function HomePage() {
               <span className="inline-block rounded-full bg-sky-700 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white">
                 Capa 3 · Economía verde y entregas sin contaminación (Opcional)
               </span>
-              <h2 className="text-xl font-black text-stone-900 dark:text-stone-100 sm:text-2xl">
+              <h2 className="font-brand text-xl font-extrabold text-stone-900 dark:text-stone-100 sm:text-2xl">
                 Red de repartidores ecológicos independientes
               </h2>
               <p className="text-sm leading-relaxed text-stone-600 dark:text-stone-400">

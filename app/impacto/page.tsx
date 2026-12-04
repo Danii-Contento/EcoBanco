@@ -168,7 +168,7 @@ export default function ImpactoPage() {
             <Leaf className="h-3.5 w-3.5" />
             Capa 2 · Economía Circular y Cashback con MOTES
           </span>
-          <h1 className="mt-2 text-2xl font-black tracking-tight text-stone-900 dark:text-stone-100 sm:text-3xl">
+          <h1 className="font-brand mt-2 text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-3xl">
             Eco-Canje Vecinal e Impacto Ambiental
           </h1>
           <p className="mt-1.5 text-sm text-stone-600 dark:text-stone-400">

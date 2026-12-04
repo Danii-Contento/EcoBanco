@@ -29,7 +29,7 @@ module.exports = {
         "ink-muted": "rgb(var(--eco-text-muted-rgb) / <alpha-value>)",
       },
       fontFamily: {
-        brand: ['"Cooper Black"', '"Fraunces"', '"Ultra"', 'Georgia', 'serif'],
+        brand: ['"Baloo 2"', '"Fredoka"', '"Montserrat"', 'sans-serif'],
         sans: ['"Montserrat"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       boxShadow: {

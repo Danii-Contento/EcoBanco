@@ -23,7 +23,7 @@ export function EcoBancoFlowDiagram() {
         <span className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-stone-700 dark:bg-stone-800 dark:text-stone-300">
           ¿Cómo funciona EcoBanco?
         </span>
-        <h2 className="text-xl font-black tracking-tight text-stone-900 dark:text-stone-100 sm:text-2xl">
+        <h2 className="font-brand text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-2xl">
           Cómo conectamos a los 3 actores del barrio con el Banco
         </h2>
         <p className="text-sm text-stone-600 dark:text-stone-400">
