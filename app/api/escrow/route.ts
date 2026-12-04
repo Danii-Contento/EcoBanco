@@ -1,18 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { applyNoStoreHeaders, readSession } from "@/app/lib/session";
-import { db, verifyStellarTestnetTx } from "@/app/lib/store";
-import { getTreasuryPublicAddress } from "@/app/lib/trustlessWork";
+import { db } from "@/app/lib/store";
 import { sanitizeUserError } from "@/app/lib/friendlyCopy";
+import { DeliveryZoneTier, FulfillmentMode } from "@/app/types/ecobanco";
 
 export async function GET() {
-  let operationalAccount: string | null = null;
-  try {
-    operationalAccount = getTreasuryPublicAddress();
-  } catch {
-    operationalAccount = null;
-  }
   return applyNoStoreHeaders(
-    NextResponse.json({ operationalAccount }, { status: 200 })
+    NextResponse.json(
+      {
+        mode: "web2_zero_custody",
+        commissionPct: 0,
+        pickupFeeBs: 0,
+        deliveryTiersBs: {
+          tramo_1: 10,
+          tramo_2: 13,
+          tramo_3: 18,
+        },
+      },
+      { status: 200 }
+    )
   );
 }
 
@@ -28,12 +34,13 @@ export async function POST(request: NextRequest) {
       deliveryId,
       orderId,
       deliveryPin,
-      preSignedDeployXdr,
-      pollarPaymentTxHash,
       quantity,
       specialNotes,
       buyerPin,
       pin,
+      fulfillmentMode,
+      deliveryZoneTier,
+      useMotesCopay,
     } = body;
 
     if (action === "release") {
@@ -42,7 +49,7 @@ export async function POST(request: NextRequest) {
           NextResponse.json(
             {
               error:
-                "Solo el comprador dueño del pedido puede liberar el Pago Protegido desde aquí.",
+                "Solo el comprador dueño del pedido puede confirmar la entrega desde aquí.",
             },
             { status: session.riderId ? 403 : 401 }
           )
@@ -56,11 +63,6 @@ export async function POST(request: NextRequest) {
       });
 
       if (!releaseResult.ok) {
-        console.error("[EcoBanco Escrow Audit][RELEASE_ERROR]", {
-          orderId: orderId ?? null,
-          deliveryId: deliveryId ?? null,
-          error: releaseResult.error,
-        });
         const statusCode = releaseResult.forbidden ? 403 : 400;
         return applyNoStoreHeaders(
           NextResponse.json(
@@ -70,34 +72,13 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      console.info("[EcoBanco Escrow Audit][RELEASE_OK]", {
-        orderId: releaseResult.order?.id ?? orderId ?? null,
-        deliveryId: releaseResult.delivery?.id ?? deliveryId ?? null,
-        contractId:
-          releaseResult.order?.contract_id ??
-          releaseResult.delivery?.contract_id ??
-          null,
-        engagementId:
-          releaseResult.order?.engagement_id ??
-          releaseResult.delivery?.engagement_id ??
-          null,
-        fundTxHash:
-          releaseResult.order?.fund_tx_hash ??
-          releaseResult.delivery?.fund_tx_hash ??
-          null,
-        releaseTxHash:
-          releaseResult.order?.release_tx_hash ??
-          releaseResult.delivery?.release_tx_hash ??
-          null,
-      });
-
       const state = await db.getState(session);
 
       return applyNoStoreHeaders(
         NextResponse.json(
           {
             message:
-              "Pago Protegido entregado con éxito. Fondos acreditados a la caserita y tarifa acreditada al repartidor.",
+              "Pago Protegido liberado con éxito (0% comisión). Fondos acreditados a la caserita + Cashback Solidario en MOTES.",
             delivery: releaseResult.delivery,
             order: releaseResult.order,
             rider: releaseResult.rider,
@@ -115,7 +96,10 @@ export async function POST(request: NextRequest) {
     if (resolvedBuyerType === "merchant" && !session.merchantId) {
       return applyNoStoreHeaders(
         NextResponse.json(
-          { error: "Debes iniciar sesión como caserita para usar tu saldo de puesto." },
+          {
+            error:
+              "Debes iniciar sesión como caserita para usar tu saldo de puesto.",
+          },
           { status: session.buyerId || session.riderId ? 403 : 401 }
         )
       );
@@ -123,7 +107,10 @@ export async function POST(request: NextRequest) {
     if (resolvedBuyerType === "buyer" && !session.buyerId) {
       return applyNoStoreHeaders(
         NextResponse.json(
-          { error: "Completa tus datos de entrega antes de confirmar tu pedido." },
+          {
+            error:
+              "Completa tus datos de contacto antes de confirmar tu pedido.",
+          },
           { status: session.merchantId || session.riderId ? 403 : 401 }
         )
       );
@@ -145,12 +132,23 @@ export async function POST(request: NextRequest) {
         ? paymentMethod
         : undefined;
 
+    const resolvedFulfillment: FulfillmentMode =
+      fulfillmentMode === "external_delivery"
+        ? "external_delivery"
+        : "pickup";
+
+    const resolvedZoneTier: DeliveryZoneTier =
+      resolvedFulfillment === "pickup"
+        ? "pickup"
+        : deliveryZoneTier === "tramo_2" || deliveryZoneTier === "tramo_3"
+        ? deliveryZoneTier
+        : "tramo_1";
+
     const result = await db.executeEscrow(
       session,
       product.id,
       resolvedBuyerType,
       resolvedMethod,
-      preSignedDeployXdr ? String(preSignedDeployXdr) : null,
       {
         quantity: quantity !== undefined ? Number(quantity) : 1,
         specialNotes: specialNotes ? String(specialNotes) : undefined,
@@ -160,16 +158,14 @@ export async function POST(request: NextRequest) {
             : pin !== undefined
             ? String(pin)
             : undefined,
+        fulfillmentMode: resolvedFulfillment,
+        deliveryZoneTier: resolvedZoneTier,
+        useMotesCopay: Boolean(useMotesCopay),
       }
     );
     const state = await db.getState(session);
 
     if (!result.ok) {
-      console.error("[EcoBanco Escrow Audit][DEPLOY_ERROR]", {
-        productId: product.id,
-        buyerType: resolvedBuyerType,
-        error: result.error,
-      });
       return applyNoStoreHeaders(
         NextResponse.json(
           {
@@ -182,30 +178,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const cleanPollarPaymentTxHash =
-      typeof pollarPaymentTxHash === "string" ? pollarPaymentTxHash.trim() : "";
-    let pollarPaymentVerified: boolean | null = null;
-    if (/^[a-fA-F0-9]{64}$/.test(cleanPollarPaymentTxHash)) {
-      const check = await verifyStellarTestnetTx(
-        cleanPollarPaymentTxHash
-      ).catch(() => ({ verified: false }));
-      pollarPaymentVerified = check.verified;
-    }
-
-    console.info("[EcoBanco Escrow Audit][DEPLOY_FUND_OK]", {
-      orderId: result.order?.id ?? null,
-      deliveryId: result.delivery?.id ?? null,
-      contractId:
-        result.order?.contract_id ?? result.receipt?.contractId ?? null,
-      engagementId:
-        result.order?.engagement_id ?? result.receipt?.engagementId ?? null,
-      fundTxHash:
-        result.order?.fund_tx_hash ?? result.receipt?.fundTxHash ?? null,
-      pollarPaymentTxHash: cleanPollarPaymentTxHash || null,
-      pollarPaymentVerified,
-    });
-
-    // Redactar el PIN secreto de recojo (solo para la caserita) de la respuesta del comprador
     const safeReceipt = result.receipt
       ? { ...result.receipt, pickupPin: undefined }
       : undefined;
@@ -226,7 +198,6 @@ export async function POST(request: NextRequest) {
       )
     );
   } catch (err) {
-    console.error("[EcoBanco Escrow Audit][UNHANDLED_ERROR]", err);
     return applyNoStoreHeaders(
       NextResponse.json(
         { error: sanitizeUserError(err) },

@@ -10,6 +10,7 @@ interface ProtectedPurchaseBarProps {
   deliveryStatus?: string;
   orderStatus?: string;
   amountBs?: number;
+  fulfillmentMode?: "pickup" | "external_delivery" | string;
   compact?: boolean;
 }
 
@@ -17,17 +18,19 @@ export function ProtectedPurchaseBar({
   deliveryStatus,
   orderStatus,
   amountBs,
+  fulfillmentMode,
   compact = false,
 }: ProtectedPurchaseBarProps) {
   const { currentStep, fillPercent, steps } = getProtectedPurchaseSteps({
     deliveryStatus,
     orderStatus,
     amountBs,
+    fulfillmentMode,
   });
 
   return (
     <div
-      aria-label="Pago Protegido EcoBanco"
+      aria-label="Pago Protegido EcoBanco Web2"
       className={`rounded-2xl eco-card-green ${
         compact ? "p-3 space-y-2.5" : "p-4 space-y-3"
       }`}
@@ -41,12 +44,10 @@ export function ProtectedPurchaseBar({
         </span>
       </div>
 
-      {/* Sello claro y humano de Pago Protegido EcoBanco */}
       <p className="text-xs sm:text-sm font-semibold eco-text leading-relaxed rounded-xl eco-inset px-3 py-2">
         {COMMUNITY_COPY.protectedSeal}
       </p>
 
-      {/* Barra visual de progreso */}
       <div className="w-full h-2.5 rounded-full eco-inset overflow-hidden">
         <div
           className="h-full bg-gradient-to-r from-oro via-brillo to-brote transition-all duration-500"
@@ -54,7 +55,6 @@ export function ProtectedPurchaseBar({
         />
       </div>
 
-      {/* 3 pasos de entrega barrial */}
       <ol className="space-y-2">
         {steps.map((step) => {
           const isComplete = step.done;

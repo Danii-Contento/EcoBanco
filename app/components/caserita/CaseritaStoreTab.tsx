@@ -2,7 +2,7 @@
 
 import React from "react";
 import { formatBs } from "@/app/lib/friendlyCopy";
-import { Product, User } from "@/app/types/ecobanco";
+import { MerchantPlanTier, Product, User } from "@/app/types/ecobanco";
 
 interface CaseritaStoreTabProps {
   merchant: User;
@@ -10,9 +10,6 @@ interface CaseritaStoreTabProps {
   isLoadingData: boolean;
   isStoreOpen: boolean;
   isTogglingOpen: boolean;
-  currentMotes: number;
-  subscriptionCost: number;
-  motesProgressPct: number;
   libretaSlot?: React.ReactNode;
   onToggleStoreOpen: () => void;
   onOpenConfig: () => void;
@@ -21,9 +18,33 @@ interface CaseritaStoreTabProps {
   onDeleteProduct: (id: string) => void;
 }
 
+const PLAN_LABELS: Record<
+  MerchantPlanTier,
+  { badge: string; title: string; summary: string }
+> = {
+  base: {
+    badge: "🌱 Plan Base · 0 Bs/mes",
+    title: "Comercio sin comisiones (0%)",
+    summary:
+      "Publica productos, cobra directo por QR Simple y atiende Pick-up en puesto a Bs 0.",
+  },
+  impulso: {
+    badge: "🚀 Plan Impulso · 45 Bs/mes",
+    title: "Visibilidad local + 3 bonos envío Bs 5",
+    summary:
+      "Incluye 3 bonos promocionales de envío externo de Bs 5 y posicionamiento destacado.",
+  },
+  aliado_pro: {
+    badge: "⭐ Plan Aliado Pro · 95 Bs/mes",
+    title: "Prioridad + 5 bonos envío Bs 5",
+    summary:
+      "Incluye 5 bonos promocionales de envío externo de Bs 5 y sello Aliado Pro.",
+  },
+};
+
 /**
- * Pestaña "Vender / Mi Puesto" para caseritas: estado abierto/cerrado,
- * progreso de Caserita Aliada, botón táctil para subir producto y catálogo.
+ * Pestaña "Mi Puesto" para caseritas: estado abierto/cerrado,
+ * libreta, plan escalonado (0 / 45 / 95 Bs) y gestión de productos.
  */
 export function CaseritaStoreTab({
   merchant,
@@ -31,9 +52,6 @@ export function CaseritaStoreTab({
   isLoadingData,
   isStoreOpen,
   isTogglingOpen,
-  currentMotes,
-  subscriptionCost,
-  motesProgressPct,
   libretaSlot,
   onToggleStoreOpen,
   onOpenConfig,
@@ -41,6 +59,12 @@ export function CaseritaStoreTab({
   onOpenEditProduct,
   onDeleteProduct,
 }: CaseritaStoreTabProps) {
+  const planKey: MerchantPlanTier =
+    merchant.merchantPlan || (merchant.isProsumer ? "aliado_pro" : "base");
+  const planMeta = PLAN_LABELS[planKey] ?? PLAN_LABELS.base;
+  const remainingVouchers =
+    merchant.free_deliveries_remaining ?? merchant.freeDeliveries ?? 0;
+
   return (
     <div className="space-y-5">
       {/* Estado rápido del puesto */}
@@ -61,7 +85,7 @@ export function CaseritaStoreTab({
           </div>
           <p className="text-xs sm:text-sm eco-text-muted">
             {isStoreOpen
-              ? "Tus productos están visibles ahora en el Mercado del Barrio."
+              ? "Tus productos están visibles ahora en el Mercado del Barrio (0% comisión)."
               : "Tu puesto está oculto temporalmente en el mercado."}
           </p>
         </div>
@@ -84,75 +108,47 @@ export function CaseritaStoreTab({
         </button>
       </section>
 
-      {/* Libreta Comunitaria si está activa */}
       {libretaSlot}
 
-      {/* Plan Gratuito o Caserita Aliada */}
-      {!merchant.isProsumer ? (
-        <section
-          aria-label="Plan gratuito rumbo a Caserita Aliada"
-          className="rounded-2xl eco-card-gold p-5 space-y-3"
+      {/* Plan actual del puesto */}
+      <section
+        aria-label="Plan del puesto"
+        className={`rounded-2xl p-5 space-y-2.5 ${
+          planKey === "base" ? "eco-card-gold" : "eco-card-green"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="px-2.5 py-1 rounded-full eco-alert-success text-xs font-extrabold uppercase">
+            {planMeta.badge}
+          </span>
+          {remainingVouchers > 0 && (
+            <span className="text-xs font-extrabold eco-text-green">
+              🎁 {remainingVouchers} bonos de envío Bs 5 disponibles
+            </span>
+          )}
+        </div>
+
+        <h3 className="font-brand text-lg eco-text">{planMeta.title}</h3>
+        <p className="text-xs sm:text-sm eco-text-muted leading-snug">
+          {planMeta.summary}{" "}
+          {merchant.bankQrUrl
+            ? "✅ QR bancario configurado."
+            : "Configura tu QR bancario en ⚙️ Configuración."}
+        </p>
+
+        <button
+          type="button"
+          onClick={onOpenConfig}
+          className="min-h-[44px] inline-flex items-center text-xs sm:text-sm font-extrabold eco-text-gold underline"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="px-2.5 py-1 rounded-full eco-alert-success text-xs font-extrabold uppercase">
-              🌱 Plan Gratuito
-            </span>
-            <span className="font-brand text-lg eco-text-gold">
-              {currentMotes} / {subscriptionCost} MOTES
-            </span>
-          </div>
-
-          <div className="w-full h-3.5 rounded-full eco-inset overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-brote via-oro to-brillo transition-all duration-500"
-              style={{ width: `${motesProgressPct}%` }}
-            />
-          </div>
-
-          <p className="text-sm eco-text leading-snug">
-            Rumbo a <strong className="eco-text-gold">Caserita Aliada</strong>:
-            llevas <strong>{currentMotes}</strong> de{" "}
-            <strong>100 MOTES</strong> en ventas. Al llegar a 100 desbloqueas
-            gratis tu{" "}
-            <strong className="eco-text-green">
-              cobro directo a QR bancario + 5 envíos ecológicos
-            </strong>
-            .
-          </p>
-
-          <button
-            type="button"
-            onClick={onOpenConfig}
-            className="min-h-[48px] inline-flex items-center text-xs sm:text-sm font-extrabold eco-text-gold underline"
-          >
-            ¿Quieres activar Caserita Aliada hoy? Ver en Configuración →
-          </button>
-        </section>
-      ) : (
-        <section
-          aria-label="Plan Caserita Aliada"
-          className="rounded-2xl eco-card-green p-4 flex flex-wrap items-center justify-between gap-2"
-        >
-          <div>
-            <span className="text-xs font-extrabold uppercase eco-text-green block">
-              ⭐ Caserita Aliada Activa
-            </span>
-            <p className="text-xs sm:text-sm eco-text-muted">
-              🚲 {merchant.free_deliveries_remaining ?? merchant.freeDeliveries ?? 0}{" "}
-              envíos ecológicos disponibles ·{" "}
-              {merchant.bankQrUrl
-                ? "✅ QR bancario listo"
-                : "Sube tu QR en ⚙️ Configuración"}
-            </p>
-          </div>
-        </section>
-      )}
+          {planKey === "base"
+            ? "Ver Planes Opcionales (Impulso 45 Bs / Aliado Pro 95 Bs) →"
+            : "Administrar plan y QR en Configuración →"}
+        </button>
+      </section>
 
       {/* Subir y gestionar productos */}
-      <section
-        aria-label="Subir y gestionar productos"
-        className="space-y-4"
-      >
+      <section aria-label="Subir y gestionar productos" className="space-y-4">
         <button
           type="button"
           onClick={onOpenCreateProduct}

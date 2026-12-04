@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   formatBs,
   formatOrderCode,
@@ -15,19 +15,25 @@ interface CaseritaOrdersTabProps {
   deliveries: Delivery[];
   orderById: Map<string, Order>;
   isLoading: boolean;
+  pickupBusyId?: string | null;
   onRefresh: () => void;
+  onConfirmPickup?: (deliveryId: string, pin: string) => void;
 }
 
 /**
- * Pestaña "Mis Pedidos" para caseritas: muestra primero los pedidos activos
- * con su código corto #ECO-XXXX y el PIN de recojo para entregar al repartidor.
+ * Pestaña "Mis Pedidos" para caseritas: muestra pedidos ordenados por prioridad
+ * e incluye validación directa de PIN cuando el vecino elige Pick-up Bs 0 en puesto.
  */
 export function CaseritaOrdersTab({
   deliveries,
   orderById,
   isLoading,
+  pickupBusyId = null,
   onRefresh,
+  onConfirmPickup,
 }: CaseritaOrdersTabProps) {
+  const [pickupPins, setPickupPins] = useState<Record<string, string>>({});
+
   const sortedDeliveries = useMemo(() => {
     const rank = (status?: string) => {
       const key = normalizeDeliveryStatusKey(status);
@@ -72,23 +78,29 @@ export function CaseritaOrdersTab({
             Todavía no tienes pedidos nuevos
           </p>
           <p className="text-sm eco-text-muted leading-relaxed">
-            Cuando un vecino compre de tu puesto, aparecerá aquí con tu código
-            para entregar al repartidor.
+            Cuando un vecino compre de tu puesto, aparecerá aquí con su código
+            Pick-up o para entregar al repartidor.
           </p>
         </div>
       ) : (
         <div className="space-y-4">
           {sortedDeliveries.map((del) => {
             const order = orderById.get(del.order_id);
+            const fulfillmentMode =
+              del.fulfillment_mode || order?.fulfillment_mode || "pickup";
+            const isPickup = fulfillmentMode === "pickup";
             const delStatus = getDeliveryStatusCopy(del.delivery_status);
             const protection = getPaymentProtectionCopy(
               order?.status,
-              del.delivery_status
+              del.delivery_status,
+              fulfillmentMode
             );
             const orderAmount = Math.round(
               Number(del.amount_motes ?? order?.amount_motes ?? 0)
             );
             const isDelivered = delStatus.key === "delivered";
+            const pinValue = pickupPins[del.id] ?? "";
+            const isBusy = pickupBusyId === del.id;
 
             return (
               <article
@@ -104,7 +116,9 @@ export function CaseritaOrdersTab({
                         )}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full eco-alert-success text-xs font-extrabold uppercase">
-                        {delStatus.label}
+                        {isPickup && !isDelivered
+                          ? "🏬 Retiro en puesto (Bs 0)"
+                          : delStatus.label}
                       </span>
                     </div>
                     <h3 className="font-brand text-lg sm:text-xl eco-text leading-snug">
@@ -145,10 +159,56 @@ export function CaseritaOrdersTab({
                   deliveryStatus={del.delivery_status}
                   orderStatus={order?.status}
                   amountBs={orderAmount}
+                  fulfillmentMode={fulfillmentMode}
                   compact
                 />
 
-                {!isDelivered && del.pickup_pin && (
+                {!isDelivered && isPickup && (
+                  <div className="rounded-2xl border-2 border-primary/40 dark:border-brote/50 bg-surface dark:bg-[#10201A] p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider eco-text-green">
+                        🏬 Pick-up en puesto · Valida el código del vecino
+                      </span>
+                      {del.pickup_pin && (
+                        <span className="text-[11px] font-mono text-ink-muted dark:text-arena/65">
+                          Ref PIN: {del.pickup_pin}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={pinValue}
+                        onChange={(e) =>
+                          setPickupPins((prev) => ({
+                            ...prev,
+                            [del.id]: e.target.value
+                              .replace(/\D/g, "")
+                              .slice(0, 4),
+                          }))
+                        }
+                        placeholder="PIN 4 dígitos"
+                        className="flex-1 min-h-[48px] px-4 rounded-xl border-2 border-earth-border dark:border-oro/40 bg-surface-soft dark:bg-bosque font-mono text-lg font-bold tracking-widest text-center text-ink dark:text-arena focus:outline-none focus:border-primary"
+                      />
+                      {onConfirmPickup && (
+                        <button
+                          type="button"
+                          disabled={isBusy || pinValue.length < 4}
+                          onClick={() => onConfirmPickup(del.id, pinValue)}
+                          className="min-h-[48px] px-5 rounded-xl bg-primary hover:bg-primary-hover text-white dark:bg-brote dark:text-bosque font-extrabold text-sm disabled:opacity-50 active:scale-95 transition"
+                        >
+                          {isBusy
+                            ? "Confirmando..."
+                            : "Confirmar Entrega en Puesto"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!isDelivered && !isPickup && del.pickup_pin && (
                   <div className="rounded-2xl eco-pin-box border-2 border-oro p-4 text-center space-y-1">
                     <span className="text-xs font-extrabold uppercase tracking-wider block">
                       🔑 Código de recojo para el repartidor:

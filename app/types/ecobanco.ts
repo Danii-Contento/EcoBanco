@@ -6,6 +6,24 @@ export type StorageBucket =
 
 export type RiderVehicleType = "bicicleta" | "moto_electrica";
 
+export type FulfillmentMode = "pickup" | "external_delivery";
+
+export type DeliveryZoneTier = "pickup" | "tramo_1" | "tramo_2" | "tramo_3";
+
+export type MerchantPlanTier = "base" | "impulso" | "aliado_pro";
+
+export type BusinessProfileType =
+  | "retail_stock"
+  | "food_fast_turnover"
+  | "services_craft";
+
+export type RiskTier =
+  | "A_LISTO_EVALUACION"
+  | "B_EN_CRECIMIENTO"
+  | "C_INICIAL";
+
+export type EcoCanjeMaterial = "pet_cristal" | "hdpe" | "carton" | "papel";
+
 export interface Rider {
   id: string;
   name: string;
@@ -22,10 +40,7 @@ export interface Rider {
   fiatWalletEnabled: boolean;
   motesEarned: number;
   fiatBs: number;
-  usdcEarned: number;
   completedDeliveries: number;
-  pollar_user_id?: string | null;
-  stellar_address?: string | null;
   createdAt: string;
 }
 
@@ -59,10 +74,8 @@ export interface ReferralStats {
 
 export interface EscrowTransaction {
   contractId: string;
-  engagementId?: string | null;
-  fundTxHash?: string | null;
-  releaseTxHash?: string | null;
   orderId?: string;
+  paymentReference?: string | null;
   productId: string;
   productName: string;
   quantity?: number;
@@ -73,6 +86,12 @@ export interface EscrowTransaction {
   buyerName?: string;
   buyerType: "buyer" | "merchant";
   amountMotes: number;
+  deliveryFeeBs?: number;
+  motesUsed?: number;
+  motesCashbackAwarded?: number;
+  totalPaidBs?: number;
+  fulfillmentMode?: FulfillmentMode;
+  deliveryZoneTier?: DeliveryZoneTier;
   status: "LOCKED_IN_ESCROW" | "RELEASED";
   createdAt: string;
   deliveryId?: string;
@@ -88,9 +107,7 @@ export interface EscrowTransaction {
 export interface Order {
   id: string;
   contract_id: string;
-  engagement_id?: string | null;
-  fund_tx_hash?: string | null;
-  release_tx_hash?: string | null;
+  payment_reference?: string | null;
   product_id: string | null;
   product_name: string;
   quantity?: number;
@@ -100,6 +117,12 @@ export interface Order {
   buyer_id: string | null;
   buyer_type: "buyer" | "merchant";
   amount_motes: number;
+  fulfillment_mode?: FulfillmentMode;
+  delivery_zone_tier?: DeliveryZoneTier;
+  delivery_fee_bs?: number;
+  motes_used?: number;
+  motes_cashback_awarded?: number;
+  total_paid_bs?: number;
   status: "LOCKED_IN_ESCROW" | "RELEASED" | string;
   created_at: string;
 }
@@ -118,13 +141,12 @@ export interface Delivery {
     | "IN_TRANSIT"
     | "DELIVERED"
     | string;
+  fulfillment_mode?: FulfillmentMode;
+  delivery_zone_tier?: DeliveryZoneTier;
   used_free_delivery: boolean;
   vehicle_type: string;
   created_at: string;
   contract_id?: string | null;
-  engagement_id?: string | null;
-  fund_tx_hash?: string | null;
-  release_tx_hash?: string | null;
   product_name?: string;
   quantity?: number;
   special_notes?: string | null;
@@ -137,7 +159,6 @@ export interface Delivery {
   delivery_pin: string;
   subsidized_by_reserve?: boolean;
   delivery_fee_motes: number;
-  delivery_fee_usdc: number;
   rider_id?: string | null;
   rider_name?: string | null;
   rider_phone?: string | null;
@@ -164,6 +185,7 @@ export interface User {
   isOpen?: boolean;
   isProsumer: boolean;
   isPremium?: boolean;
+  merchantPlan?: MerchantPlanTier;
   fiatWalletEnabled?: boolean;
   motesEnabled?: boolean;
   qrEnabled?: boolean;
@@ -172,13 +194,92 @@ export interface User {
   freeDeliveries: number;
   free_deliveries_remaining?: number;
   salesCount?: number;
+  moteCyclesIdle?: number;
   ciNumber?: string;
   selfieUrl?: string;
   ciPhotoUrl?: string;
   riderVerified?: boolean;
   riderInviteCode?: string;
-  pollar_user_id?: string | null;
-  stellar_address?: string | null;
   referrals: ReferralStats;
   transactions: EscrowTransaction[];
+}
+
+export interface ValuationTip {
+  id: string;
+  category: "liquidez" | "digitalizacion" | "rentabilidad";
+  title: string;
+  actionText: string;
+  capsuleTitle: string;
+  capsuleSummary: string;
+}
+
+export interface BusinessValuation {
+  id: string;
+  userId?: string | null;
+  storeName: string;
+  ownerName: string;
+  zone: string;
+  businessType: BusinessProfileType;
+  rubro: string;
+  yearsOperating: number;
+  merchandiseValueBs: number;
+  conservativeMerchandiseBs: number;
+  equipmentValueBs: number;
+  monthlySalesBs: number;
+  monthlyCostsBs: number;
+  monthlyNetFlowBs: number;
+  digitalQrPct: number;
+  activeDaysPerMonth: number;
+  communityParticipationCount: number;
+  communityScoreIcs: number;
+  totalBusinessValueBs: number;
+  productiveScore: number;
+  riskTier: RiskTier;
+  estimatedFieldHoursSaved: number;
+  tips: ValuationTip[];
+  consentShareFinancial: boolean;
+  updatedAt: string;
+}
+
+export interface EcoCanjeEvent {
+  id: string;
+  userId?: string | null;
+  neighborName: string;
+  zone: string;
+  materialType: EcoCanjeMaterial;
+  weightKg: number;
+  materialValueBs: number;
+  co2AvoidedKg: number;
+  motesIssued: number;
+  fairName: string;
+  isDemoSimulation?: boolean;
+  createdAt: string;
+}
+
+export interface ImpactDashboardSummary {
+  storageMode: "supabase" | "resilient_memory";
+  totals: {
+    activeMerchants: number;
+    womenLedPct: number;
+    totalOrdersCount: number;
+    pickupSharePct: number;
+    motesIssuedTotal: number;
+    motesRecirculatedTotal: number;
+    motesRecirculationPct: number;
+    recycledKgTotal: number;
+    co2AvoidedKgTotal: number;
+    valuationsCount: number;
+    solvencyOk: boolean;
+    communityInflowsBs: number;
+    communityOutflowsMotes: number;
+  };
+  pilotTargets90d: {
+    targetMerchants: number;
+    targetWomenPct: number;
+    targetValuations: number;
+    targetFairs: number;
+    targetRecirculationPct: number;
+  };
+  recentEcoCanje: EcoCanjeEvent[];
+  recentValuations: BusinessValuation[];
 }

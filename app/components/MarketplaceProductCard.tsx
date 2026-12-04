@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { ArrowRight, Bike, Clock, MapPin, Store } from "lucide-react";
-import { formatBs, formatMotes } from "@/app/lib/friendlyCopy";
+import { ArrowRight, Clock, MapPin, Store } from "lucide-react";
+import { formatBs } from "@/app/lib/friendlyCopy";
 import {
   extractNeighborhoodZone,
   getCategoryOption,
@@ -16,9 +16,6 @@ interface MarketplaceProductCardProps {
   onOrderClick: (product: Product) => void;
 }
 
-/**
- * Tarjeta grande de producto diseñada para uso táctil con el pulgar (Modo Día Ajayu + Modo Noche).
- */
 export function MarketplaceProductCard({
   product,
   disabled = false,
@@ -28,17 +25,16 @@ export function MarketplaceProductCard({
   const categoryOption = getCategoryOption(category);
   const zoneLabel =
     extractNeighborhoodZone(product.sellerAddress) || "Barrio local";
-  const hasFreeDelivery = Number(product.sellerFreeDeliveries ?? 0) > 0;
+  const hasSubsidyVouchers = Number(product.sellerFreeDeliveries ?? 0) > 0;
 
   return (
     <article className="rounded-3xl bg-surface dark:bg-[#182822] border-2 border-earth-border dark:border-oro/30 shadow-warm-card hover:shadow-warm-lg dark:shadow-none overflow-hidden flex flex-col transition-all duration-200">
-      {/* Foto nítida protagonista */}
       <div className="relative bg-surface-soft dark:bg-[#14221D]">
         {product.imageUrl ? (
           <img
             src={product.imageUrl}
             alt={product.name}
-            className="w-full h-60 sm:h-64 object-cover border-b border-earth-border dark:border-oro/20"
+            className="w-full h-56 sm:h-60 object-cover border-b border-earth-border dark:border-oro/20"
           />
         ) : (
           <div className="w-full h-44 flex flex-col items-center justify-center gap-2 border-b border-earth-border dark:border-oro/20">
@@ -60,17 +56,17 @@ export function MarketplaceProductCard({
           </span>
         </div>
 
-        {hasFreeDelivery && (
-          <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-sol dark:bg-oro text-ink dark:text-bosque text-xs font-extrabold shadow">
-            <Bike className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Envío gratis</span>
+        <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-sol dark:bg-oro text-ink dark:text-bosque text-xs font-extrabold shadow">
+          <span>
+            {hasSubsidyVouchers
+              ? "🏪 Pick-up Bs 0 · Bono Bs 5 envío"
+              : "🏪 Pick-up Bs 0"}
           </span>
-        )}
+        </span>
       </div>
 
       <div className="p-4 sm:p-5 space-y-4 flex-1 flex flex-col justify-between">
         <div className="space-y-3.5">
-          {/* Caserita + Zona / Barrio */}
           <div className="flex items-start gap-3">
             {product.sellerAvatarUrl ? (
               <img
@@ -85,11 +81,9 @@ export function MarketplaceProductCard({
             )}
 
             <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm sm:text-base font-extrabold text-primary dark:text-[#69D86E] truncate">
-                  {product.sellerName}
-                </span>
-              </div>
+              <span className="text-sm sm:text-base font-extrabold text-primary dark:text-[#69D86E] truncate block">
+                {product.sellerName}
+              </span>
 
               <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-soft dark:bg-[#14221D] border border-earth-border dark:border-oro/25 text-ink dark:text-arena">
@@ -110,7 +104,6 @@ export function MarketplaceProductCard({
             </div>
           </div>
 
-          {/* Nombre y descripción del producto */}
           <div className="space-y-1">
             <h2 className="font-brand text-2xl text-ink dark:text-arena leading-tight">
               {product.name}
@@ -123,18 +116,17 @@ export function MarketplaceProductCard({
           </div>
         </div>
 
-        {/* Precio destacado en Bs + equivalencia en MOTES y CTA para el pulgar */}
         <div className="pt-3.5 border-t border-earth-border dark:border-oro/20 flex items-end justify-between gap-3">
           <div className="space-y-1">
             <span className="block text-[11px] font-extrabold uppercase tracking-wider text-ink-muted dark:text-arena/70">
-              Precio del barrio
+              Precio real de puesto (0% comisión)
             </span>
             <div className="flex flex-wrap items-baseline gap-2">
               <span className="font-brand text-3xl text-ink dark:text-brillo leading-none">
                 {formatBs(product.priceMotes)}
               </span>
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-sol/20 dark:bg-oro/20 border border-sol/40 dark:border-oro/40 text-xs font-extrabold text-[#8A5100] dark:text-brillo">
-                = {formatMotes(product.priceMotes)}
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-primary/12 dark:bg-brote/20 text-xs font-extrabold text-primary dark:text-[#69D86E]">
+                +{Math.max(1, Math.round(Number(product.priceMotes) * 0.03))} MOTES
               </span>
             </div>
           </div>

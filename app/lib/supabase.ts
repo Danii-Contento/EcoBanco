@@ -1,4 +1,17 @@
-import { Delivery, Order, StorageBucket } from "../types/ecobanco";
+import {
+  BusinessValuation,
+  Delivery,
+  EcoCanjeEvent,
+  Order,
+  StorageBucket,
+} from "../types/ecobanco";
+import {
+  FallbackLedgerEntryRow,
+  FallbackProductRow,
+  FallbackUserRow,
+  getResilientStoreState,
+} from "./demoFallbackState";
+import { calculateBusinessValuation } from "./valuationEngine";
 
 export const SUPABASE_BUCKETS = {
   AVATARS: "avatars",
@@ -14,42 +27,33 @@ export const VALID_BUCKETS: ReadonlyArray<StorageBucket> = [
   SUPABASE_BUCKETS.RIDER_VERIFICATIONS,
 ];
 
-export interface SupabaseUserRow {
+export type SupabaseUserRow = FallbackUserRow;
+export type SupabaseProductRow = FallbackProductRow;
+export type SupabaseLedgerEntryRow = FallbackLedgerEntryRow;
+
+export interface SupabaseDeliveryRow {
   id: string;
-  role: "buyer" | "merchant" | "rider";
-  name: string;
-  store_name: string | null;
-  store_description: string;
-  address: string;
-  schedule: string;
-  avatar_url: string;
-  profile_completed: boolean;
-  phone: string | null;
-  password: string | null;
-  bank_qr_url: string;
-  email: string | null;
-  is_open?: boolean;
-  is_prosumer: boolean;
-  is_premium?: boolean;
-  fiat_wallet_enabled: boolean;
-  qr_enabled: boolean;
-  motes_enabled?: boolean;
-  motes_balance: number;
-  fiat_balance_bs: number;
-  free_deliveries_remaining: number;
-  sales_count: number;
-  referral_code: string | null;
-  invited_count: number;
-  motes_earned: number;
-  free_deliveries_earned: number;
-  delivery_address?: string;
-  ci_number?: string;
-  selfie_url?: string;
-  ci_photo_url?: string;
-  rider_verified?: boolean;
-  rider_invite_code?: string | null;
-  pollar_user_id?: string | null;
-  stellar_address?: string | null;
+  order_id: string;
+  contract_id?: string | null;
+  buyer_id: string | null;
+  seller_id: string | null;
+  pickup_address: string;
+  delivery_status: string;
+  fulfillment_mode?: "pickup" | "external_delivery";
+  delivery_zone_tier?: "pickup" | "tramo_1" | "tramo_2" | "tramo_3";
+  used_free_delivery: boolean;
+  subsidized_by_reserve?: boolean;
+  vehicle_type: string;
+  pickup_pin?: string | null;
+  delivery_pin?: string | null;
+  delivery_fee_motes?: number;
+  rider_id?: string | null;
+  rider_name?: string | null;
+  rider_phone?: string | null;
+  picked_up_at?: string | null;
+  delivered_at?: string | null;
+  quantity?: number;
+  special_notes?: string | null;
   created_at: string;
 }
 
@@ -61,106 +65,35 @@ export function isRiderUserRow(row: SupabaseUserRow): boolean {
   );
 }
 
-export interface SupabaseProductRow {
-  id: string;
-  seller_id: string | null;
-  seller_name: string;
-  seller_phone: string | null;
-  seller_avatar_url: string;
-  seller_address: string;
-  seller_schedule: string;
-  name: string;
-  category: string | null;
-  price_motes: number;
-  image_url: string;
-  description: string;
-  active: boolean;
-  created_at: string;
-}
+const SUPABASE_TIMEOUT_MS = 3500;
+const CIRCUIT_OPEN_MS = 60_000;
 
-export interface SupabaseDeliveryRow {
-  id: string;
-  order_id: string;
-  contract_id?: string | null;
-  engagement_id?: string | null;
-  fund_tx_hash?: string | null;
-  buyer_id: string | null;
-  seller_id: string | null;
-  pickup_address: string;
-  delivery_status: string;
-  used_free_delivery: boolean;
-  subsidized_by_reserve?: boolean;
-  vehicle_type: string;
-  pickup_pin?: string | null;
-  delivery_pin?: string | null;
-  delivery_fee_motes?: number;
-  delivery_fee_usdc?: number;
-  rider_id?: string | null;
-  rider_name?: string | null;
-  rider_phone?: string | null;
-  release_tx_hash?: string | null;
-  picked_up_at?: string | null;
-  delivered_at?: string | null;
-  quantity?: number;
-  special_notes?: string | null;
-  created_at: string;
-}
-
-export interface SupabaseRampTransactionRow {
-  id: string;
-  pollar_order_id: string;
-  onchain_tx_hash: string | null;
-  user_id: string;
-  role: "buyer" | "merchant" | "rider";
-  purpose: "fiat_topup" | "prosumer_subscription" | "merchant_premium";
-  amount_bs: number;
-  fiat_currency: string;
-  asset_code: string;
-  crypto_amount: number | null;
-  pollar_user_id: string | null;
-  stellar_address: string | null;
-  status: string;
-  created_at: string;
-}
-
-// Precarga únicamente una cuenta demo ficticia de evaluación (sin datos de personas reales en código)
-export const DEMO_MERCHANT_SEED_ROW: SupabaseUserRow = {
-  id: "mer-demo-puesto-01",
-  role: "merchant",
-  name: "Rosa Mamani (Demo)",
-  store_name: "Puesto Demo Sabores del Barrio",
-  store_description: "Puesto de demostración para evaluación comunitaria en El Alto.",
-  address: "Mercado Villa Exaltación - Puesto Demo 10, El Alto",
-  schedule: "Lun-Dom 08:00-20:00",
-  avatar_url: "",
-  profile_completed: true,
-  phone: "+59170000002",
-  password: "2468",
-  bank_qr_url: "",
-  email: null,
-  is_prosumer: false,
-  is_premium: false,
-  fiat_wallet_enabled: true,
-  qr_enabled: false,
-  motes_enabled: true,
-  motes_balance: 20,
-  fiat_balance_bs: 0,
-  free_deliveries_remaining: 3,
-  sales_count: 0,
-  referral_code: "ECO-DEMO-C02",
-  invited_count: 0,
-  motes_earned: 0,
-  free_deliveries_earned: 0,
-  delivery_address: "",
-  ci_number: "",
-  selfie_url: "",
-  ci_photo_url: "",
-  rider_verified: false,
-  rider_invite_code: null,
-  pollar_user_id: null,
-  stellar_address: null,
-  created_at: "2026-01-01T00:00:00.000Z",
+const globalCircuit = globalThis as unknown as {
+  ecoBancoSupabaseDownUntil?: number;
+  ecoBancoSeeded?: boolean;
 };
+
+function isCircuitOpen(): boolean {
+  return Boolean(
+    globalCircuit.ecoBancoSupabaseDownUntil &&
+      Date.now() < globalCircuit.ecoBancoSupabaseDownUntil
+  );
+}
+
+function tripCircuit(): void {
+  globalCircuit.ecoBancoSupabaseDownUntil = Date.now() + CIRCUIT_OPEN_MS;
+}
+
+function clearCircuit(): void {
+  globalCircuit.ecoBancoSupabaseDownUntil = 0;
+}
+
+export function getActiveStorageMode(): "supabase" | "resilient_memory" {
+  if (!isSupabaseConfigured() || isCircuitOpen()) {
+    return "resilient_memory";
+  }
+  return "supabase";
+}
 
 function getSupabaseCredentials(): { url: string; key: string } {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "")
@@ -177,10 +110,11 @@ function getSupabaseCredentials(): { url: string; key: string } {
     !key ||
     url.includes("tu-proyecto.supabase.co") ||
     key === "tu-anon-key" ||
-    key === "tu-service-role-key"
+    key === "tu-service-role-key" ||
+    key.startsWith("tu_")
   ) {
     throw new Error(
-      "Supabase no está configurado. Define NEXT_PUBLIC_SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY."
+      "Supabase no está configurado. Activando modo resiliente en memoria."
     );
   }
 
@@ -196,16 +130,28 @@ export function isSupabaseConfigured(): boolean {
   }
 }
 
-// ============================================================================
-// Cliente PostgREST de Supabase (100% remoto, sin escritura en disco local)
-// ============================================================================
-
 type SupabaseTable =
   | "users"
   | "products"
   | "orders"
   | "deliveries"
-  | "ramp_transactions";
+  | "ledger_entries"
+  | "merchant_valuations"
+  | "ecocanje_events";
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = SUPABASE_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function restRequest<T>(
   table: SupabaseTable,
@@ -216,6 +162,9 @@ async function restRequest<T>(
     prefer?: string;
   } = {}
 ): Promise<T> {
+  if (isCircuitOpen()) {
+    throw new Error("SUPABASE_CIRCUIT_OPEN");
+  }
   const creds = getSupabaseCredentials();
   const queryPart = options.query ? `?${options.query}` : "";
   const headers: Record<string, string> = {
@@ -228,12 +177,24 @@ async function restRequest<T>(
     headers["Prefer"] = options.prefer;
   }
 
-  const res = await fetch(`${creds.url}/rest/v1/${table}${queryPart}`, {
-    method: options.method || "GET",
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(`${creds.url}/rest/v1/${table}${queryPart}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      cache: "no-store",
+    });
+  } catch (err) {
+    tripCircuit();
+    throw err;
+  }
+
+  if (res.status >= 500) {
+    tripCircuit();
+  } else {
+    clearCircuit();
+  }
 
   if (!res.ok) {
     const errText = await res.text();
@@ -247,7 +208,6 @@ async function restRequest<T>(
   return (await res.json()) as T;
 }
 
-// Helper resiliente para columnas recién agregadas al schema SQL antes de ejecutar ALTER TABLE
 async function restWriteWithSchemaFallback<T>(
   table: SupabaseTable,
   method: "POST" | "PATCH",
@@ -287,6 +247,33 @@ async function restWriteWithSchemaFallback<T>(
   });
 }
 
+function isSchemaMissingError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("404") ||
+    msg.includes("PGRST205") ||
+    msg.includes("42P01") ||
+    msg.includes("SUPABASE_CIRCUIT_OPEN")
+  );
+}
+
+async function withResilientFallback<T>(
+  remoteFn: () => Promise<T>,
+  memoryFn: () => T | Promise<T>
+): Promise<T> {
+  if (!isSupabaseConfigured() || isCircuitOpen()) {
+    return memoryFn();
+  }
+  try {
+    return await remoteFn();
+  } catch (err) {
+    if (!isSchemaMissingError(err)) {
+      tripCircuit();
+    }
+    return memoryFn();
+  }
+}
+
 function deriveDeterministicPin(seed: string, salt: number): string {
   let hash = 2166136261 ^ salt;
   for (let i = 0; i < seed.length; i++) {
@@ -307,30 +294,39 @@ function normalizeDeliveryRow(raw: SupabaseDeliveryRow): Delivery {
     deliveryPin = String(shifted);
   }
 
+  const fee = Number(raw.delivery_fee_motes ?? 0);
+  const mode =
+    raw.fulfillment_mode === "external_delivery" || fee > 0
+      ? "external_delivery"
+      : "pickup";
+
   return {
     id: raw.id,
     order_id: raw.order_id,
     contract_id: raw.contract_id ?? null,
-    engagement_id: raw.engagement_id ?? null,
-    fund_tx_hash: raw.fund_tx_hash ?? null,
     buyer_id: raw.buyer_id ?? null,
     seller_id: raw.seller_id ?? null,
     pickup_address: raw.pickup_address ?? "",
     delivery_status: raw.delivery_status || "pending",
+    fulfillment_mode: mode,
+    delivery_zone_tier:
+      raw.delivery_zone_tier || (mode === "pickup" ? "pickup" : "tramo_1"),
     used_free_delivery: Boolean(raw.used_free_delivery),
     subsidized_by_reserve:
       raw.subsidized_by_reserve !== undefined
         ? Boolean(raw.subsidized_by_reserve)
         : Boolean(raw.used_free_delivery),
-    vehicle_type: raw.vehicle_type || "EcoDohmi Eléctrico",
+    vehicle_type:
+      raw.vehicle_type ||
+      (mode === "pickup"
+        ? "Retiro en puesto (Pick-up)"
+        : "Envío independiente opcional"),
     pickup_pin: pickupPin,
     delivery_pin: deliveryPin,
-    delivery_fee_motes: Number(raw.delivery_fee_motes ?? 5),
-    delivery_fee_usdc: Number(raw.delivery_fee_usdc ?? 0.5),
+    delivery_fee_motes: fee,
     rider_id: raw.rider_id ?? null,
     rider_name: raw.rider_name ?? null,
     rider_phone: raw.rider_phone ?? null,
-    release_tx_hash: raw.release_tx_hash ?? null,
     picked_up_at: raw.picked_up_at ?? null,
     delivered_at: raw.delivered_at ?? null,
     quantity: raw.quantity !== undefined ? Number(raw.quantity) : undefined,
@@ -344,26 +340,24 @@ function toDeliveryDbRow(d: Delivery): SupabaseDeliveryRow {
     id: d.id,
     order_id: d.order_id,
     contract_id: d.contract_id ?? null,
-    engagement_id: d.engagement_id ?? null,
-    fund_tx_hash: d.fund_tx_hash ?? null,
     buyer_id: d.buyer_id ?? null,
     seller_id: d.seller_id ?? null,
     pickup_address: d.pickup_address ?? "",
     delivery_status: d.delivery_status || "pending",
+    fulfillment_mode: d.fulfillment_mode || "pickup",
+    delivery_zone_tier: d.delivery_zone_tier || "pickup",
     used_free_delivery: Boolean(d.used_free_delivery),
     subsidized_by_reserve:
       d.subsidized_by_reserve !== undefined
         ? Boolean(d.subsidized_by_reserve)
         : Boolean(d.used_free_delivery),
-    vehicle_type: d.vehicle_type || "EcoDohmi Eléctrico",
+    vehicle_type: d.vehicle_type || "Retiro en puesto (Pick-up)",
     pickup_pin: d.pickup_pin,
     delivery_pin: d.delivery_pin,
-    delivery_fee_motes: Number(d.delivery_fee_motes ?? 5),
-    delivery_fee_usdc: Number(d.delivery_fee_usdc ?? 0.5),
+    delivery_fee_motes: Number(d.delivery_fee_motes ?? 0),
     rider_id: d.rider_id ?? null,
     rider_name: d.rider_name ?? null,
     rider_phone: d.rider_phone ?? null,
-    release_tx_hash: d.release_tx_hash ?? null,
     picked_up_at: d.picked_up_at ?? null,
     delivered_at: d.delivered_at ?? null,
     quantity: d.quantity,
@@ -378,14 +372,16 @@ function toDeliveryDbPatch(
   const out: Partial<SupabaseDeliveryRow> = {};
   if (patch.order_id !== undefined) out.order_id = patch.order_id;
   if (patch.contract_id !== undefined) out.contract_id = patch.contract_id;
-  if (patch.engagement_id !== undefined) out.engagement_id = patch.engagement_id;
-  if (patch.fund_tx_hash !== undefined) out.fund_tx_hash = patch.fund_tx_hash;
   if (patch.buyer_id !== undefined) out.buyer_id = patch.buyer_id;
   if (patch.seller_id !== undefined) out.seller_id = patch.seller_id;
   if (patch.pickup_address !== undefined)
     out.pickup_address = patch.pickup_address;
   if (patch.delivery_status !== undefined)
     out.delivery_status = patch.delivery_status;
+  if (patch.fulfillment_mode !== undefined)
+    out.fulfillment_mode = patch.fulfillment_mode;
+  if (patch.delivery_zone_tier !== undefined)
+    out.delivery_zone_tier = patch.delivery_zone_tier;
   if (patch.used_free_delivery !== undefined)
     out.used_free_delivery = patch.used_free_delivery;
   if (patch.subsidized_by_reserve !== undefined)
@@ -395,242 +391,458 @@ function toDeliveryDbPatch(
   if (patch.delivery_pin !== undefined) out.delivery_pin = patch.delivery_pin;
   if (patch.delivery_fee_motes !== undefined)
     out.delivery_fee_motes = patch.delivery_fee_motes;
-  if (patch.delivery_fee_usdc !== undefined)
-    out.delivery_fee_usdc = patch.delivery_fee_usdc;
   if (patch.rider_id !== undefined) out.rider_id = patch.rider_id;
   if (patch.rider_name !== undefined) out.rider_name = patch.rider_name;
   if (patch.rider_phone !== undefined) out.rider_phone = patch.rider_phone;
-  if (patch.release_tx_hash !== undefined)
-    out.release_tx_hash = patch.release_tx_hash;
   if (patch.picked_up_at !== undefined) out.picked_up_at = patch.picked_up_at;
   if (patch.delivered_at !== undefined) out.delivered_at = patch.delivered_at;
   return out;
 }
 
-const globalSeedCache = globalThis as unknown as {
-  ecoBancoElianaSeeded?: boolean;
-  ecoBancoElianaSeedPromise?: Promise<void> | null;
-};
+interface RemoteValuationRow {
+  id: string;
+  user_id: string | null;
+  store_name: string;
+  owner_name: string;
+  zone: string;
+  business_type: "retail_stock" | "food_fast_turnover" | "services_craft";
+  rubro: string;
+  years_operating: number;
+  merchandise_value_bs: number;
+  conservative_merchandise_bs: number;
+  equipment_value_bs: number;
+  monthly_sales_bs: number;
+  monthly_costs_bs: number;
+  monthly_net_flow_bs: number;
+  digital_qr_pct: number;
+  active_days_per_month: number;
+  community_participation_count: number;
+  community_score_ics: number;
+  total_business_value_bs: number;
+  productive_score: number;
+  risk_tier: "A_LISTO_EVALUACION" | "B_EN_CRECIMIENTO" | "C_INICIAL";
+  consent_share_financial: boolean;
+  updated_at: string;
+}
+
+interface RemoteEcoCanjeRow {
+  id: string;
+  user_id: string | null;
+  neighbor_name: string;
+  zone: string;
+  material_type: "pet_cristal" | "hdpe" | "carton" | "papel";
+  weight_kg: number;
+  material_value_bs: number;
+  co2_avoided_kg: number;
+  motes_issued: number;
+  fair_name: string;
+  is_demo_simulation: boolean;
+  created_at: string;
+}
+
+function mapRemoteValuationRow(r: RemoteValuationRow): BusinessValuation {
+  const computed = calculateBusinessValuation({
+    userId: r.user_id,
+    storeName: r.store_name,
+    ownerName: r.owner_name,
+    zone: r.zone,
+    businessType: r.business_type,
+    rubro: r.rubro,
+    yearsOperating: Number(r.years_operating),
+    merchandiseValueBs: Number(r.merchandise_value_bs),
+    equipmentValueBs: Number(r.equipment_value_bs),
+    monthlySalesBs: Number(r.monthly_sales_bs),
+    monthlyCostsBs: Number(r.monthly_costs_bs),
+    digitalQrPct: Number(r.digital_qr_pct),
+    activeDaysPerMonth: Number(r.active_days_per_month),
+    communityParticipationCount: Number(r.community_participation_count),
+    consentShareFinancial: Boolean(r.consent_share_financial),
+  });
+  return {
+    ...computed,
+    id: r.id,
+    updatedAt: r.updated_at || computed.updatedAt,
+  };
+}
+
+function mapRemoteEcoCanjeRow(r: RemoteEcoCanjeRow): EcoCanjeEvent {
+  return {
+    id: r.id,
+    userId: r.user_id,
+    neighborName: r.neighbor_name,
+    zone: r.zone,
+    materialType: r.material_type,
+    weightKg: Number(r.weight_kg),
+    materialValueBs: Number(r.material_value_bs),
+    co2AvoidedKg: Number(r.co2_avoided_kg),
+    motesIssued: Number(r.motes_issued),
+    fairName: r.fair_name,
+    isDemoSimulation: Boolean(r.is_demo_simulation),
+    createdAt: r.created_at,
+  };
+}
 
 export const supabaseTables = {
-  async ensureElianaSeeded(): Promise<void> {
-    if (globalSeedCache.ecoBancoElianaSeeded) {
+  async ensureDemoSeeds(): Promise<void> {
+    if (globalCircuit.ecoBancoSeeded || !isSupabaseConfigured() || isCircuitOpen()) {
       return;
     }
-
-    if (globalSeedCache.ecoBancoElianaSeedPromise) {
-      return globalSeedCache.ecoBancoElianaSeedPromise;
-    }
-
-    const seedTask = (async () => {
+    const mem = getResilientStoreState();
+    try {
       const existing = await restRequest<SupabaseUserRow[]>("users", {
-        query: `id=eq.${encodeURIComponent(DEMO_MERCHANT_SEED_ROW.id)}&limit=1`,
+        query: `id=eq.${encodeURIComponent(mem.users[1].id)}&limit=1`,
       });
-
       if (existing.length === 0) {
-        await restWriteWithSchemaFallback<SupabaseUserRow[]>(
-          "users",
-          "POST",
-          DEMO_MERCHANT_SEED_ROW as unknown as Record<string, unknown>,
-          undefined,
-          "resolution=ignore-duplicates,return=representation"
-        );
+        for (const u of mem.users.slice(0, 3)) {
+          await restWriteWithSchemaFallback<SupabaseUserRow[]>(
+            "users",
+            "POST",
+            u as unknown as Record<string, unknown>,
+            undefined,
+            "resolution=ignore-duplicates,return=representation"
+          );
+        }
       }
-
-      globalSeedCache.ecoBancoElianaSeeded = true;
-    })().finally(() => {
-      globalSeedCache.ecoBancoElianaSeedPromise = null;
-    });
-
-    globalSeedCache.ecoBancoElianaSeedPromise = seedTask;
-    return seedTask;
+      globalCircuit.ecoBancoSeeded = true;
+    } catch {
+      // Fallback automático si Supabase está pausado
+    }
   },
 
   async listUsers(): Promise<SupabaseUserRow[]> {
-    await this.ensureElianaSeeded();
-    return restRequest<SupabaseUserRow[]>("users", {
-      query: "order=created_at.asc",
-    });
+    return withResilientFallback(
+      async () => {
+        await this.ensureDemoSeeds();
+        return restRequest<SupabaseUserRow[]>("users", {
+          query: "order=created_at.asc",
+        });
+      },
+      () => [...getResilientStoreState().users]
+    );
   },
 
   async getUserById(id: string): Promise<SupabaseUserRow | null> {
     if (!id) return null;
-    const rows = await restRequest<SupabaseUserRow[]>("users", {
-      query: `id=eq.${encodeURIComponent(id)}&limit=1`,
-    });
-    return rows[0] ?? null;
+    return withResilientFallback(
+      async () => {
+        const rows = await restRequest<SupabaseUserRow[]>("users", {
+          query: `id=eq.${encodeURIComponent(id)}&limit=1`,
+        });
+        return rows[0] ?? null;
+      },
+      () => getResilientStoreState().users.find((u) => u.id === id) ?? null
+    );
   },
 
   async insertUser(row: SupabaseUserRow): Promise<SupabaseUserRow> {
-    try {
-      const created = await restWriteWithSchemaFallback<SupabaseUserRow[]>(
-        "users",
-        "POST",
-        row as unknown as Record<string, unknown>
-      );
-      return created[0] ? { ...row, ...created[0] } : row;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (row.role === "rider" && msg.includes("users_role_check")) {
-        const created = await restWriteWithSchemaFallback<SupabaseUserRow[]>(
-          "users",
-          "POST",
-          { ...row, role: "buyer" } as unknown as Record<string, unknown>
-        );
-        return created[0] ? { ...row, ...created[0], role: "rider" } : row;
+    return withResilientFallback(
+      async () => {
+        try {
+          const created = await restWriteWithSchemaFallback<SupabaseUserRow[]>(
+            "users",
+            "POST",
+            row as unknown as Record<string, unknown>
+          );
+          return created[0] ? { ...row, ...created[0] } : row;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "";
+          if (row.role === "rider" && msg.includes("users_role_check")) {
+            const created = await restWriteWithSchemaFallback<SupabaseUserRow[]>(
+              "users",
+              "POST",
+              { ...row, role: "buyer" } as unknown as Record<string, unknown>
+            );
+            return created[0] ? { ...row, ...created[0], role: "rider" } : row;
+          }
+          throw err;
+        }
+      },
+      () => {
+        const mem = getResilientStoreState();
+        mem.users.push({ ...row });
+        return { ...row };
       }
-      throw err;
-    }
+    );
   },
 
   async updateUser(
     id: string,
     patch: Partial<SupabaseUserRow>
   ): Promise<SupabaseUserRow | null> {
-    const rows = await restWriteWithSchemaFallback<SupabaseUserRow[]>(
-      "users",
-      "PATCH",
-      patch as unknown as Record<string, unknown>,
-      `id=eq.${encodeURIComponent(id)}`
+    return withResilientFallback(
+      async () => {
+        const rows = await restWriteWithSchemaFallback<SupabaseUserRow[]>(
+          "users",
+          "PATCH",
+          patch as unknown as Record<string, unknown>,
+          `id=eq.${encodeURIComponent(id)}`
+        );
+        if (rows[0]) {
+          return { ...rows[0], ...patch };
+        }
+        const existing = await this.getUserById(id);
+        return existing ? { ...existing, ...patch } : null;
+      },
+      () => {
+        const mem = getResilientStoreState();
+        const idx = mem.users.findIndex((u) => u.id === id);
+        if (idx < 0) return null;
+        mem.users[idx] = { ...mem.users[idx], ...patch };
+        return { ...mem.users[idx] };
+      }
     );
-    if (rows[0]) {
-      return { ...rows[0], ...patch };
-    }
-    const existing = await this.getUserById(id);
-    return existing ? { ...existing, ...patch } : null;
   },
 
   async listProducts(): Promise<SupabaseProductRow[]> {
-    return restRequest<SupabaseProductRow[]>("products", {
-      query: "order=created_at.desc",
-    });
+    return withResilientFallback(
+      () =>
+        restRequest<SupabaseProductRow[]>("products", {
+          query: "order=created_at.desc",
+        }),
+      () => [...getResilientStoreState().products]
+    );
   },
 
   async insertProduct(row: SupabaseProductRow): Promise<SupabaseProductRow> {
-    const rows = await restRequest<SupabaseProductRow[]>("products", {
-      method: "POST",
-      body: row,
-      prefer: "return=representation",
-    });
-    return rows[0] ?? row;
+    return withResilientFallback(
+      async () => {
+        const rows = await restRequest<SupabaseProductRow[]>("products", {
+          method: "POST",
+          body: row,
+          prefer: "return=representation",
+        });
+        return rows[0] ?? row;
+      },
+      () => {
+        const mem = getResilientStoreState();
+        mem.products.unshift({ ...row });
+        return { ...row };
+      }
+    );
   },
 
   async updateProduct(
     id: string,
     patch: Partial<SupabaseProductRow>
   ): Promise<SupabaseProductRow | null> {
-    const rows = await restRequest<SupabaseProductRow[]>("products", {
-      method: "PATCH",
-      query: `id=eq.${encodeURIComponent(id)}`,
-      body: patch,
-      prefer: "return=representation",
-    });
-    return rows[0] ?? null;
+    return withResilientFallback(
+      async () => {
+        const rows = await restRequest<SupabaseProductRow[]>("products", {
+          method: "PATCH",
+          query: `id=eq.${encodeURIComponent(id)}`,
+          body: patch,
+          prefer: "return=representation",
+        });
+        return rows[0] ?? null;
+      },
+      () => {
+        const mem = getResilientStoreState();
+        const idx = mem.products.findIndex((p) => p.id === id);
+        if (idx < 0) return null;
+        mem.products[idx] = { ...mem.products[idx], ...patch };
+        return { ...mem.products[idx] };
+      }
+    );
   },
 
   async updateProductsBySeller(
     sellerId: string,
     patch: Partial<SupabaseProductRow>
   ): Promise<void> {
-    await restRequest<SupabaseProductRow[]>("products", {
-      method: "PATCH",
-      query: `seller_id=eq.${encodeURIComponent(sellerId)}`,
-      body: patch,
-    });
+    await withResilientFallback(
+      () =>
+        restRequest<SupabaseProductRow[]>("products", {
+          method: "PATCH",
+          query: `seller_id=eq.${encodeURIComponent(sellerId)}`,
+          body: patch,
+        }),
+      () => {
+        const mem = getResilientStoreState();
+        mem.products = mem.products.map((p) =>
+          p.seller_id === sellerId ? { ...p, ...patch } : p
+        );
+        return mem.products.filter((p) => p.seller_id === sellerId);
+      }
+    );
   },
 
   async deleteProduct(id: string): Promise<boolean> {
-    const deleted = await restRequest<SupabaseProductRow[]>("products", {
-      method: "DELETE",
-      query: `id=eq.${encodeURIComponent(id)}`,
-      prefer: "return=representation",
-    });
-    return deleted.length > 0;
+    return withResilientFallback(
+      async () => {
+        const deleted = await restRequest<SupabaseProductRow[]>("products", {
+          method: "DELETE",
+          query: `id=eq.${encodeURIComponent(id)}`,
+          prefer: "return=representation",
+        });
+        return deleted.length > 0;
+      },
+      () => {
+        const mem = getResilientStoreState();
+        const before = mem.products.length;
+        mem.products = mem.products.filter((p) => p.id !== id);
+        return mem.products.length < before;
+      }
+    );
   },
 
   async listOrders(): Promise<Order[]> {
-    return restRequest<Order[]>("orders", {
-      query: "order=created_at.desc",
-    });
+    return withResilientFallback(
+      () =>
+        restRequest<Order[]>("orders", {
+          query: "order=created_at.desc",
+        }),
+      () => [...getResilientStoreState().orders]
+    );
   },
 
   async insertOrder(order: Order): Promise<Order> {
-    const rows = await restWriteWithSchemaFallback<Order[]>(
-      "orders",
-      "POST",
-      order as unknown as Record<string, unknown>
+    return withResilientFallback(
+      async () => {
+        const rows = await restWriteWithSchemaFallback<Order[]>(
+          "orders",
+          "POST",
+          order as unknown as Record<string, unknown>
+        );
+        return rows[0] ? { ...order, ...rows[0] } : order;
+      },
+      () => {
+        const mem = getResilientStoreState();
+        mem.orders.unshift({ ...order });
+        return { ...order };
+      }
     );
-    return rows[0] ? { ...order, ...rows[0] } : order;
   },
 
   async updateOrder(
     id: string,
     patch: Partial<Order>
   ): Promise<Order | null> {
-    const rows = await restWriteWithSchemaFallback<Order[]>(
-      "orders",
-      "PATCH",
-      patch as unknown as Record<string, unknown>,
-      `id=eq.${encodeURIComponent(id)}`
+    return withResilientFallback(
+      async () => {
+        const rows = await restWriteWithSchemaFallback<Order[]>(
+          "orders",
+          "PATCH",
+          patch as unknown as Record<string, unknown>,
+          `id=eq.${encodeURIComponent(id)}`
+        );
+        return rows[0] ? { ...rows[0], ...patch } : null;
+      },
+      () => {
+        const mem = getResilientStoreState();
+        const idx = mem.orders.findIndex((o) => o.id === id);
+        if (idx < 0) return null;
+        mem.orders[idx] = { ...mem.orders[idx], ...patch };
+        return { ...mem.orders[idx] };
+      }
     );
-    return rows[0] ? { ...rows[0], ...patch } : null;
   },
 
   async listDeliveries(): Promise<Delivery[]> {
-    const remoteRows = await restRequest<SupabaseDeliveryRow[]>("deliveries", {
-      query: "order=created_at.desc",
-    });
-    return remoteRows.map((row) => normalizeDeliveryRow(row));
+    return withResilientFallback(
+      async () => {
+        const remoteRows = await restRequest<SupabaseDeliveryRow[]>(
+          "deliveries",
+          { query: "order=created_at.desc" }
+        );
+        return remoteRows.map((row) => normalizeDeliveryRow(row));
+      },
+      () =>
+        getResilientStoreState().deliveries.map((d) =>
+          normalizeDeliveryRow(d as unknown as SupabaseDeliveryRow)
+        )
+    );
   },
 
   async insertDelivery(delivery: Delivery): Promise<Delivery> {
-    const dbRow = toDeliveryDbRow(delivery);
-    const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
-      "deliveries",
-      "POST",
-      dbRow as unknown as Record<string, unknown>
+    return withResilientFallback(
+      async () => {
+        const dbRow = toDeliveryDbRow(delivery);
+        const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
+          "deliveries",
+          "POST",
+          dbRow as unknown as Record<string, unknown>
+        );
+        const inserted = rows[0] ?? dbRow;
+        return normalizeDeliveryRow({ ...dbRow, ...inserted });
+      },
+      () => {
+        const mem = getResilientStoreState();
+        mem.deliveries.unshift({ ...delivery });
+        return normalizeDeliveryRow(delivery as unknown as SupabaseDeliveryRow);
+      }
     );
-    const inserted = rows[0] ?? dbRow;
-    return normalizeDeliveryRow({ ...dbRow, ...inserted });
   },
 
   async updateDelivery(
     id: string,
     patch: Partial<Delivery>
   ): Promise<Delivery | null> {
-    const dbPatch = toDeliveryDbPatch(patch);
-    const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
-      "deliveries",
-      "PATCH",
-      dbPatch as unknown as Record<string, unknown>,
-      `id=eq.${encodeURIComponent(id)}`
+    return withResilientFallback(
+      async () => {
+        const dbPatch = toDeliveryDbPatch(patch);
+        const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
+          "deliveries",
+          "PATCH",
+          dbPatch as unknown as Record<string, unknown>,
+          `id=eq.${encodeURIComponent(id)}`
+        );
+        if (rows[0]) {
+          return normalizeDeliveryRow({ ...rows[0], ...dbPatch });
+        }
+        const existing = await restRequest<SupabaseDeliveryRow[]>("deliveries", {
+          query: `id=eq.${encodeURIComponent(id)}&limit=1`,
+        });
+        return existing[0]
+          ? normalizeDeliveryRow({ ...existing[0], ...dbPatch })
+          : null;
+      },
+      () => {
+        const mem = getResilientStoreState();
+        const idx = mem.deliveries.findIndex((d) => d.id === id);
+        if (idx < 0) return null;
+        mem.deliveries[idx] = { ...mem.deliveries[idx], ...patch };
+        return normalizeDeliveryRow(
+          mem.deliveries[idx] as unknown as SupabaseDeliveryRow
+        );
+      }
     );
-    if (rows[0]) {
-      return normalizeDeliveryRow({ ...rows[0], ...dbPatch });
-    }
-    const existing = await restRequest<SupabaseDeliveryRow[]>("deliveries", {
-      query: `id=eq.${encodeURIComponent(id)}&limit=1`,
-    });
-    return existing[0]
-      ? normalizeDeliveryRow({ ...existing[0], ...dbPatch })
-      : null;
   },
 
   async claimDeliveryAtomically(
     id: string,
     patch: Partial<Delivery>
   ): Promise<Delivery | null> {
-    const dbPatch = toDeliveryDbPatch(patch);
-    const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
-      "deliveries",
-      "PATCH",
-      dbPatch as unknown as Record<string, unknown>,
-      `id=eq.${encodeURIComponent(id)}&delivery_status=eq.pending&rider_id=is.null`
+    return withResilientFallback(
+      async () => {
+        const dbPatch = toDeliveryDbPatch(patch);
+        const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
+          "deliveries",
+          "PATCH",
+          dbPatch as unknown as Record<string, unknown>,
+          `id=eq.${encodeURIComponent(
+            id
+          )}&delivery_status=eq.pending&rider_id=is.null`
+        );
+        if (!rows || rows.length === 0) {
+          return null;
+        }
+        return normalizeDeliveryRow({ ...rows[0], ...dbPatch });
+      },
+      () => {
+        const mem = getResilientStoreState();
+        const idx = mem.deliveries.findIndex(
+          (d) =>
+            d.id === id &&
+            (d.delivery_status || "").toLowerCase() === "pending" &&
+            !d.rider_id
+        );
+        if (idx < 0) return null;
+        mem.deliveries[idx] = { ...mem.deliveries[idx], ...patch };
+        return normalizeDeliveryRow(
+          mem.deliveries[idx] as unknown as SupabaseDeliveryRow
+        );
+      }
     );
-    if (!rows || rows.length === 0) {
-      return null;
-    }
-    return normalizeDeliveryRow({ ...rows[0], ...dbPatch });
   },
 
   async updateDeliveryIfAssignedToRider(
@@ -638,117 +850,207 @@ export const supabaseTables = {
     riderId: string,
     patch: Partial<Delivery>
   ): Promise<Delivery | null> {
-    const dbPatch = toDeliveryDbPatch(patch);
-    const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
-      "deliveries",
-      "PATCH",
-      dbPatch as unknown as Record<string, unknown>,
-      `id=eq.${encodeURIComponent(id)}&rider_id=eq.${encodeURIComponent(riderId)}`
-    );
-    if (!rows || rows.length === 0) {
-      return null;
-    }
-    return normalizeDeliveryRow({ ...rows[0], ...dbPatch });
-  },
-
-  async findRampTransactionByOrderOrHash(
-    pollarOrderId: string,
-    onchainTxHash?: string | null
-  ): Promise<{
-    tableAvailable: boolean;
-    existing: SupabaseRampTransactionRow | null;
-  }> {
-    try {
-      const byOrder = await restRequest<SupabaseRampTransactionRow[]>(
-        "ramp_transactions",
-        {
-          query: `pollar_order_id=eq.${encodeURIComponent(pollarOrderId)}&limit=1`,
-        }
-      );
-      if (byOrder[0]) {
-        return { tableAvailable: true, existing: byOrder[0] };
-      }
-
-      if (onchainTxHash) {
-        const byHash = await restRequest<SupabaseRampTransactionRow[]>(
-          "ramp_transactions",
-          {
-            query: `onchain_tx_hash=eq.${encodeURIComponent(onchainTxHash)}&limit=1`,
-          }
+    return withResilientFallback(
+      async () => {
+        const dbPatch = toDeliveryDbPatch(patch);
+        const rows = await restWriteWithSchemaFallback<SupabaseDeliveryRow[]>(
+          "deliveries",
+          "PATCH",
+          dbPatch as unknown as Record<string, unknown>,
+          `id=eq.${encodeURIComponent(id)}&rider_id=eq.${encodeURIComponent(
+            riderId
+          )}`
         );
-        if (byHash[0]) {
-          return { tableAvailable: true, existing: byHash[0] };
+        if (!rows || rows.length === 0) {
+          return null;
         }
+        return normalizeDeliveryRow({ ...rows[0], ...dbPatch });
+      },
+      () => {
+        const mem = getResilientStoreState();
+        const idx = mem.deliveries.findIndex(
+          (d) => d.id === id && d.rider_id === riderId
+        );
+        if (idx < 0) return null;
+        mem.deliveries[idx] = { ...mem.deliveries[idx], ...patch };
+        return normalizeDeliveryRow(
+          mem.deliveries[idx] as unknown as SupabaseDeliveryRow
+        );
       }
-
-      return { tableAvailable: true, existing: null };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (
-        msg.includes("404") ||
-        msg.includes("PGRST205") ||
-        msg.includes("42P01")
-      ) {
-        return { tableAvailable: false, existing: null };
-      }
-      throw err;
-    }
+    );
   },
 
-  async insertRampTransaction(row: SupabaseRampTransactionRow): Promise<{
-    ok: boolean;
-    duplicate?: boolean;
-    tableAvailable: boolean;
-    record?: SupabaseRampTransactionRow;
-  }> {
-    try {
-      const rows = await restWriteWithSchemaFallback<
-        SupabaseRampTransactionRow[]
-      >("ramp_transactions", "POST", row as unknown as Record<string, unknown>);
-      return {
-        ok: true,
-        tableAvailable: true,
-        record: rows[0] ?? row,
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      if (
-        msg.includes("409") ||
-        msg.includes("23505") ||
-        msg.toLowerCase().includes("duplicate key")
-      ) {
-        return {
-          ok: false,
-          duplicate: true,
-          tableAvailable: true,
-        };
+  async insertLedgerEntry(entry: SupabaseLedgerEntryRow): Promise<void> {
+    await withResilientFallback(
+      async () => {
+        try {
+          await restWriteWithSchemaFallback<SupabaseLedgerEntryRow[]>(
+            "ledger_entries",
+            "POST",
+            entry as unknown as Record<string, unknown>,
+            undefined,
+            "resolution=ignore-duplicates,return=minimal"
+          );
+        } catch (err) {
+          if (!isSchemaMissingError(err)) throw err;
+        }
+      },
+      () => {
+        const mem = getResilientStoreState();
+        if (!mem.ledgerEntries.some((e) => e.idempotency_key === entry.idempotency_key)) {
+          mem.ledgerEntries.unshift({ ...entry });
+        }
       }
-      if (
-        msg.includes("404") ||
-        msg.includes("PGRST205") ||
-        msg.includes("42P01")
-      ) {
-        return {
-          ok: true,
-          tableAvailable: false,
-          record: row,
-        };
+    );
+  },
+
+  async listValuations(): Promise<BusinessValuation[]> {
+    return withResilientFallback(
+      async () => {
+        try {
+          const rows = await restRequest<RemoteValuationRow[]>(
+            "merchant_valuations",
+            { query: "order=updated_at.desc" }
+          );
+          return rows.map(mapRemoteValuationRow);
+        } catch (err) {
+          if (isSchemaMissingError(err)) {
+            return [...getResilientStoreState().valuations];
+          }
+          throw err;
+        }
+      },
+      () => [...getResilientStoreState().valuations]
+    );
+  },
+
+  async upsertValuation(val: BusinessValuation): Promise<BusinessValuation> {
+    return withResilientFallback(
+      async () => {
+        try {
+          const payload: RemoteValuationRow = {
+            id: val.id,
+            user_id: val.userId || null,
+            store_name: val.storeName,
+            owner_name: val.ownerName,
+            zone: val.zone,
+            business_type: val.businessType,
+            rubro: val.rubro,
+            years_operating: val.yearsOperating,
+            merchandise_value_bs: val.merchandiseValueBs,
+            conservative_merchandise_bs: val.conservativeMerchandiseBs,
+            equipment_value_bs: val.equipmentValueBs,
+            monthly_sales_bs: val.monthlySalesBs,
+            monthly_costs_bs: val.monthlyCostsBs,
+            monthly_net_flow_bs: val.monthlyNetFlowBs,
+            digital_qr_pct: val.digitalQrPct,
+            active_days_per_month: val.activeDaysPerMonth,
+            community_participation_count: val.communityParticipationCount,
+            community_score_ics: val.communityScoreIcs,
+            total_business_value_bs: val.totalBusinessValueBs,
+            productive_score: val.productiveScore,
+            risk_tier: val.riskTier,
+            consent_share_financial: val.consentShareFinancial,
+            updated_at: val.updatedAt,
+          };
+          await restWriteWithSchemaFallback<RemoteValuationRow[]>(
+            "merchant_valuations",
+            "POST",
+            payload as unknown as Record<string, unknown>,
+            undefined,
+            "resolution=merge-duplicates,return=representation"
+          );
+          return val;
+        } catch (err) {
+          if (isSchemaMissingError(err)) {
+            const mem = getResilientStoreState();
+            mem.valuations.unshift(val);
+            return val;
+          }
+          throw err;
+        }
+      },
+      () => {
+        const mem = getResilientStoreState();
+        mem.valuations = [
+          val,
+          ...mem.valuations.filter((v) => v.id !== val.id),
+        ].slice(0, 30);
+        return val;
       }
-      throw err;
-    }
+    );
+  },
+
+  async listEcoCanjeEvents(): Promise<EcoCanjeEvent[]> {
+    return withResilientFallback(
+      async () => {
+        try {
+          const rows = await restRequest<RemoteEcoCanjeRow[]>(
+            "ecocanje_events",
+            { query: "order=created_at.desc" }
+          );
+          return rows.map(mapRemoteEcoCanjeRow);
+        } catch (err) {
+          if (isSchemaMissingError(err)) {
+            return [...getResilientStoreState().ecoCanjeEvents];
+          }
+          throw err;
+        }
+      },
+      () => [...getResilientStoreState().ecoCanjeEvents]
+    );
+  },
+
+  async insertEcoCanjeEvent(evt: EcoCanjeEvent): Promise<EcoCanjeEvent> {
+    return withResilientFallback(
+      async () => {
+        try {
+          const payload: RemoteEcoCanjeRow = {
+            id: evt.id,
+            user_id: evt.userId || null,
+            neighbor_name: evt.neighborName,
+            zone: evt.zone,
+            material_type: evt.materialType,
+            weight_kg: evt.weightKg,
+            material_value_bs: evt.materialValueBs,
+            co2_avoided_kg: evt.co2AvoidedKg,
+            motes_issued: evt.motesIssued,
+            fair_name: evt.fairName,
+            is_demo_simulation: Boolean(evt.isDemoSimulation),
+            created_at: evt.createdAt,
+          };
+          await restWriteWithSchemaFallback<RemoteEcoCanjeRow[]>(
+            "ecocanje_events",
+            "POST",
+            payload as unknown as Record<string, unknown>
+          );
+          return evt;
+        } catch (err) {
+          if (isSchemaMissingError(err)) {
+            const mem = getResilientStoreState();
+            mem.ecoCanjeEvents.unshift(evt);
+            return evt;
+          }
+          throw err;
+        }
+      },
+      () => {
+        const mem = getResilientStoreState();
+        mem.ecoCanjeEvents.unshift(evt);
+        return evt;
+      }
+    );
   },
 };
 
 // ============================================================================
-// Supabase Storage
-// - Buckets públicos: avatars, product-images, qr-bancarios
-// - Bucket privado (documentos de identidad): rider-verifications (solo createSignedUrl)
+// Supabase Storage + Respaldo Resiliente en Memoria
 // ============================================================================
 
 const DATA_URL_REGEX =
   /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
 
-export const SIGNED_URL_TTL_SECONDS = 300; // 5 minutos
+export const SIGNED_URL_TTL_SECONDS = 300;
 
 function mimeToExtension(mime: string): string {
   switch (mime.toLowerCase()) {
@@ -781,10 +1083,6 @@ export function toPrivateStorageRef(
   return `private:${bucket}:${cleanPath}`;
 }
 
-/**
- * Extrae el objectPath relativo de un archivo dentro de un bucket privado
- * (acepta referencia `private:<bucket>:<path>`, ruta cruda o URLs legacy/firmadas).
- */
 export function extractPrivateObjectPath(
   bucket: StorageBucket,
   value?: string | null
@@ -839,10 +1137,6 @@ function encodeStoragePath(objectPath: string): string {
     .join("/");
 }
 
-/**
- * Genera una URL firmada de corta duración (`createSignedUrl`) en Supabase Storage
- * usando la clave de servidor para documentos privados (`rider-verifications`).
- */
 export async function createSignedStorageUrl(
   bucket: StorageBucket,
   objectPath: string,
@@ -853,41 +1147,54 @@ export async function createSignedStorageUrl(
     return null;
   }
 
-  const creds = getSupabaseCredentials();
-  const encodedPath = encodeStoragePath(cleanPath);
-  const res = await fetch(
-    `${creds.url}/storage/v1/object/sign/${bucket}/${encodedPath}`,
-    {
-      method: "POST",
-      headers: {
-        apikey: creds.key,
-        Authorization: `Bearer ${creds.key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ expiresIn: expiresInSeconds }),
-      cache: "no-store",
-    }
-  );
+  const mem = getResilientStoreState();
+  if (mem.privateFiles.has(`${bucket}:${cleanPath}`)) {
+    return `/api/storage?bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(cleanPath)}`;
+  }
 
-  if (!res.ok) {
+  if (!isSupabaseConfigured() || isCircuitOpen()) {
     return null;
   }
 
-  const data = (await res.json()) as {
-    signedURL?: string;
-    signedUrl?: string;
-  };
-  const relative = (data.signedURL || data.signedUrl || "").trim();
-  if (!relative) return null;
+  try {
+    const creds = getSupabaseCredentials();
+    const encodedPath = encodeStoragePath(cleanPath);
+    const res = await fetchWithTimeout(
+      `${creds.url}/storage/v1/object/sign/${bucket}/${encodedPath}`,
+      {
+        method: "POST",
+        headers: {
+          apikey: creds.key,
+          Authorization: `Bearer ${creds.key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ expiresIn: expiresInSeconds }),
+        cache: "no-store",
+      }
+    );
 
-  if (relative.startsWith("http://") || relative.startsWith("https://")) {
-    return relative;
+    if (!res.ok) {
+      return null;
+    }
+
+    const data = (await res.json()) as {
+      signedURL?: string;
+      signedUrl?: string;
+    };
+    const relative = (data.signedURL || data.signedUrl || "").trim();
+    if (!relative) return null;
+
+    if (relative.startsWith("http://") || relative.startsWith("https://")) {
+      return relative;
+    }
+    const normalizedRelative = relative.startsWith("/") ? relative : `/${relative}`;
+    if (normalizedRelative.startsWith("/storage/v1/")) {
+      return `${creds.url}${normalizedRelative}`;
+    }
+    return `${creds.url}/storage/v1${normalizedRelative}`;
+  } catch {
+    return null;
   }
-  const normalizedRelative = relative.startsWith("/") ? relative : `/${relative}`;
-  if (normalizedRelative.startsWith("/storage/v1/")) {
-    return `${creds.url}${normalizedRelative}`;
-  }
-  return `${creds.url}/storage/v1${normalizedRelative}`;
 }
 
 export async function uploadImageToStorage(
@@ -947,44 +1254,70 @@ export async function uploadImageToStorage(
     .toString(36)
     .slice(2, 8)}.${ext}`;
 
-  const creds = getSupabaseCredentials();
-  const buffer = Buffer.from(cleanBase64, "base64");
-  const uploadRes = await fetch(
-    `${creds.url}/storage/v1/object/${bucket}/${objectPath}`,
-    {
-      method: "POST",
-      headers: {
-        apikey: creds.key,
-        Authorization: `Bearer ${creds.key}`,
-        "Content-Type": contentType,
-        "x-upsert": "true",
-      },
-      body: new Uint8Array(buffer),
-    }
-  );
+  if (isSupabaseConfigured() && !isCircuitOpen()) {
+    try {
+      const creds = getSupabaseCredentials();
+      const buffer = Buffer.from(cleanBase64, "base64");
+      const uploadRes = await fetchWithTimeout(
+        `${creds.url}/storage/v1/object/${bucket}/${objectPath}`,
+        {
+          method: "POST",
+          headers: {
+            apikey: creds.key,
+            Authorization: `Bearer ${creds.key}`,
+            "Content-Type": contentType,
+            "x-upsert": "true",
+          },
+          body: new Uint8Array(buffer),
+        }
+      );
 
-  if (!uploadRes.ok) {
-    const errText = await uploadRes.text();
-    throw new Error(`Error subiendo imagen al bucket ${bucket}: ${errText}`);
+      if (uploadRes.ok) {
+        if (isPrivateBucket(bucket)) {
+          const signedUrl = await createSignedStorageUrl(
+            bucket,
+            objectPath,
+            SIGNED_URL_TTL_SECONDS
+          );
+          return {
+            path: objectPath,
+            storageRef: toPrivateStorageRef(bucket, objectPath),
+            signedUrl,
+            publicUrl: signedUrl || "",
+          };
+        }
+
+        return {
+          path: objectPath,
+          publicUrl: `${creds.url}/storage/v1/object/public/${bucket}/${objectPath}`,
+        };
+      }
+    } catch {
+      tripCircuit();
+    }
   }
 
+  // Fallback resiliente (si Supabase Storage está pausado)
   if (isPrivateBucket(bucket)) {
-    const signedUrl = await createSignedStorageUrl(
-      bucket,
-      objectPath,
-      SIGNED_URL_TTL_SECONDS
-    );
+    const mem = getResilientStoreState();
+    mem.privateFiles.set(`${bucket}:${objectPath}`, {
+      dataUrl: trimmed,
+      contentType,
+    });
+    const localSigned = `/api/storage?bucket=${encodeURIComponent(
+      bucket
+    )}&path=${encodeURIComponent(objectPath)}`;
     return {
       path: objectPath,
       storageRef: toPrivateStorageRef(bucket, objectPath),
-      signedUrl,
-      publicUrl: signedUrl || "",
+      signedUrl: localSigned,
+      publicUrl: localSigned,
     };
   }
 
   return {
     path: objectPath,
-    publicUrl: `${creds.url}/storage/v1/object/public/${bucket}/${objectPath}`,
+    publicUrl: trimmed,
   };
 }
 
@@ -996,24 +1329,44 @@ export async function getStoredObject(
     return null;
   }
 
-  const creds = getSupabaseCredentials();
-  const encodedPath = encodeStoragePath(objectPath);
-  const endpoint = isPrivateBucket(bucket)
-    ? `${creds.url}/storage/v1/object/authenticated/${bucket}/${encodedPath}`
-    : `${creds.url}/storage/v1/object/public/${bucket}/${encodedPath}`;
-  const res = await fetch(endpoint, {
-    headers: isPrivateBucket(bucket)
-      ? {
-          apikey: creds.key,
-          Authorization: `Bearer ${creds.key}`,
-        }
-      : undefined,
-    cache: "no-store",
-  });
-  if (!res.ok) return null;
-  const arrayBuffer = await res.arrayBuffer();
-  return {
-    contentType: res.headers.get("content-type") || "image/jpeg",
-    buffer: Buffer.from(arrayBuffer),
-  };
+  const mem = getResilientStoreState();
+  const memItem = mem.privateFiles.get(`${bucket}:${objectPath}`);
+  if (memItem) {
+    const match = memItem.dataUrl.match(DATA_URL_REGEX);
+    if (match) {
+      return {
+        contentType: memItem.contentType,
+        buffer: Buffer.from(match[2].replace(/\s+/g, ""), "base64"),
+      };
+    }
+  }
+
+  if (!isSupabaseConfigured() || isCircuitOpen()) {
+    return null;
+  }
+
+  try {
+    const creds = getSupabaseCredentials();
+    const encodedPath = encodeStoragePath(objectPath);
+    const endpoint = isPrivateBucket(bucket)
+      ? `${creds.url}/storage/v1/object/authenticated/${bucket}/${encodedPath}`
+      : `${creds.url}/storage/v1/object/public/${bucket}/${encodedPath}`;
+    const res = await fetchWithTimeout(endpoint, {
+      headers: isPrivateBucket(bucket)
+        ? {
+            apikey: creds.key,
+            Authorization: `Bearer ${creds.key}`,
+          }
+        : undefined,
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const arrayBuffer = await res.arrayBuffer();
+    return {
+      contentType: res.headers.get("content-type") || "image/jpeg",
+      buffer: Buffer.from(arrayBuffer),
+    };
+  } catch {
+    return null;
+  }
 }

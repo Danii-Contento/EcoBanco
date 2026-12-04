@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { clearPollarWalletRuntimeCaches } from "./pollarWallet";
 
 export type DisconnectAction =
   | "merchant_logout"
@@ -12,11 +11,10 @@ export type DisconnectAction =
 const THEME_STORAGE_KEY = "ecobanco_theme";
 
 /**
- * Purga por completo localStorage, sessionStorage y cachés en memoria de sesión
+ * Purga por completo localStorage y sessionStorage del cliente
  * preservando únicamente la preferencia visual de tema (Ajayu Día / Modo Noche).
  */
 export function purgeClientSessionStorage(): void {
-  clearPollarWalletRuntimeCaches();
   if (typeof window === "undefined") return;
 
   try {
@@ -47,8 +45,7 @@ export function isPageReloadNavigation(): boolean {
 }
 
 export async function disconnectProfileSession(
-  action: DisconnectAction,
-  pollarLogout?: () => void
+  action: DisconnectAction
 ): Promise<void> {
   try {
     await fetch("/api/users", {
@@ -61,19 +58,11 @@ export async function disconnectProfileSession(
     // ignore network errors on logout
   }
 
-  if (pollarLogout) {
-    try {
-      pollarLogout();
-    } catch {
-      // ignore silent logout errors
-    }
-  }
-
   purgeClientSessionStorage();
 }
 
 /**
- * Envía señal de desconexión cuando el usuario recarga o abandona la pestaña
+ * Envía señal de desconexión cuando el usuario cierra o recarga la pestaña
  * mientras tiene un perfil activo.
  */
 export function useDisconnectOnPageUnload(
@@ -89,9 +78,7 @@ export function useDisconnectOnPageUnload(
       }
       if (
         typeof document !== "undefined" &&
-        document.querySelector(
-          '[role="dialog"], .pollar-modal-card, .pollar-overlay'
-        )
+        document.querySelector('[role="dialog"]')
       ) {
         return;
       }

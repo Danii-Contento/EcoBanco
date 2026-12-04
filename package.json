@@ -1,6 +1,6 @@
 {
   "name": "ecobanco-mvp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -9,13 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "@creit.tech/stellar-wallets-kit": "^2.8.0",
-    "@pollar/core": "^0.12.1-rc.22",
-    "@pollar/react": "^0.12.1-rc.22",
-    "@pollar/stellar-wallets-kit-adapter": "^0.12.1-rc.22",
-    "@stellar/stellar-sdk": "^17.4.0",
     "@supabase/supabase-js": "^2.45.4",
-    "@trustless-work/escrow": "^3.0.5",
     "lucide-react": "^0.454.0",
     "next": "14.2.16",
     "qrcode": "^1.5.4",

@@ -1,16 +1,13 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePollar } from "@pollar/react";
 import { purgeClientSessionStorage } from "@/app/lib/useDisconnectOnReload";
 
 /**
- * Al volver a la pantalla de Inicio (/), desconecta cualquier perfil activo
- * (caserita, vecino o repartidor) y purga el almacenamiento cliente para cuidar
- * la privacidad en equipos compartidos.
+ * Al volver explícitamente a la pantalla de Inicio (/), desconecta perfiles
+ * sensibles de operación previa para cuidar la privacidad en equipos compartidos.
  */
 export function SessionResetOnHome() {
-  const { isAuthenticated, logout } = usePollar();
   const hasResetRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -24,16 +21,8 @@ export function SessionResetOnHome() {
       keepalive: true,
     }).catch(() => undefined);
 
-    if (isAuthenticated && typeof logout === "function") {
-      try {
-        logout();
-      } catch {
-        // ignore silent logout errors
-      }
-    }
-
     purgeClientSessionStorage();
-  }, [isAuthenticated, logout]);
+  }, []);
 
   return null;
 }

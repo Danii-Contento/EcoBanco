@@ -245,13 +245,12 @@ function checkServerAndClientGuards() {
       mustContain: [
         "claimDeliveryAtomically",
         "updateDeliveryIfAssignedToRider",
-        "releaseEscrowByBuyer",
+        "confirmPickupByMerchant",
         "mapRiderRowWithSignedDocs",
         "storedBuyerPin !== providedPin",
         "sellerAccount.id === activeBuyer.id",
         'delivery_pin: ""',
         "existing.seller_id !== activeMer.id",
-        "Esta billetera ya está vinculada a otra cuenta.",
       ],
     },
     {
@@ -260,7 +259,6 @@ function checkServerAndClientGuards() {
         "purgeClientSessionStorage",
         "window.sessionStorage.clear()",
         "window.localStorage.clear()",
-        "clearPollarWalletRuntimeCaches",
       ],
     },
     {
@@ -392,38 +390,21 @@ async function checkSupabaseIntegrity(phoneMod) {
       );
     }
 
-    // 3. pollar_user_id / stellar_address compartidos entre distintos usuarios
-    const byPollarId = new Map();
-    const byStellar = new Map();
-    for (const u of users) {
-      if (u.pollar_user_id) {
-        const list = byPollarId.get(u.pollar_user_id) || [];
-        list.push(u.id);
-        byPollarId.set(u.pollar_user_id, list);
-      }
-      if (u.stellar_address) {
-        const list = byStellar.get(u.stellar_address) || [];
-        list.push(u.id);
-        byStellar.set(u.stellar_address, list);
-      }
-    }
-    const sharedPollar = [...byPollarId.entries()].filter(
-      ([, ids]) => ids.length > 1
+    // 3. Integridad de saldos en circuito cerrado (sin negativos)
+    const invalidBalances = users.filter(
+      (u) => Number(u.motes ?? 0) < 0 || Number(u.fiat_bs ?? 0) < 0
     );
-    const sharedStellar = [...byStellar.entries()].filter(
-      ([, ids]) => ids.length > 1
-    );
-    if (sharedPollar.length > 0 || sharedStellar.length > 0) {
+    if (invalidBalances.length > 0) {
       record(
         "FAIL",
-        "SupabaseWalletIsolation",
-        `Identificadores compartidos entre usuarios distintos (pollar=${sharedPollar.length}, stellar=${sharedStellar.length}).`
+        "SupabaseBalanceIntegrity",
+        `${invalidBalances.length} cuenta(s) con saldo negativo.`
       );
     } else {
       record(
         "PASS",
-        "SupabaseWalletIsolation",
-        "Cero cuentas comparten pollar_user_id o stellar_address."
+        "SupabaseBalanceIntegrity",
+        "Cero cuentas con saldos negativos."
       );
     }
 

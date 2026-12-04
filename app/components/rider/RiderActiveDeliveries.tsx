@@ -57,7 +57,7 @@ export function RiderActiveDeliveries({
           const status = normalizeDeliveryStatusKey(del.delivery_status);
           const isBusy = actionBusyId === del.id;
           const order = orderById.get(del.order_id);
-          const feeBs = Math.round(Number(del.delivery_fee_motes ?? 5));
+          const feeBs = Math.round(Number(del.delivery_fee_motes ?? 10));
           const sellerWaDigits = toWhatsAppDigits(del.seller_phone);
           const isPickupStep = status === "pending";
           const routeAddress = isPickupStep

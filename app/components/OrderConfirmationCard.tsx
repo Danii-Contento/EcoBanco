@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Check, Copy, MessageCircle, ShieldCheck, X } from "lucide-react";
+import { Check, Copy, MessageCircle, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
   COMMUNITY_COPY,
   formatBs,
@@ -11,7 +11,6 @@ import {
 } from "@/app/lib/friendlyCopy";
 import { buildWhatsAppOrderUrl } from "@/app/lib/phone";
 import { ProtectedPurchaseBar } from "@/app/components/ProtectedPurchaseBar";
-import { OnChainEscrowAuditLinks } from "@/app/components/OnChainEscrowAuditLinks";
 import { Delivery, EscrowTransaction } from "@/app/types/ecobanco";
 
 interface OrderConfirmationCardProps {
@@ -24,10 +23,6 @@ interface OrderConfirmationCardProps {
   onDismiss?: () => void;
 }
 
-/**
- * Tarjeta de confirmación de pedido con código corto `#ECO-XXXX`, PIN de entrega
- * y botón opcional "Avisar por WhatsApp" con enlace `https://wa.me/` prellenado.
- */
 export function OrderConfirmationCard({
   receipt,
   delivery,
@@ -43,12 +38,23 @@ export function OrderConfirmationCard({
   const resolvedAddress =
     delivery?.delivery_address || deliveryAddress || undefined;
   const resolvedSellerPhone = delivery?.seller_phone || sellerPhone || null;
+  const isPickup =
+    receipt.fulfillmentMode === "pickup" ||
+    delivery?.fulfillment_mode === "pickup" ||
+    Number(receipt.deliveryFeeBs ?? delivery?.delivery_fee_motes ?? 0) === 0;
+  const deliveryFeeBs = Number(
+    receipt.deliveryFeeBs ?? delivery?.delivery_fee_motes ?? 0
+  );
+  const cashbackMotes = Number(receipt.motesCashbackAwarded ?? 1);
 
   const whatsappUrl = buildWhatsAppOrderUrl({
     orderCode,
     productName: receipt.productName,
     quantity: receipt.quantity,
-    totalBs: receipt.amountMotes,
+    totalBs: receipt.totalPaidBs ?? receipt.amountMotes + deliveryFeeBs,
+    fulfillmentMode: isPickup ? "pickup" : "external_delivery",
+    deliveryFeeBs,
+    motesUsed: receipt.motesUsed ?? 0,
     sellerName: receipt.sellerName,
     sellerPhone: resolvedSellerPhone,
     buyerName: receipt.buyerName || buyerName,
@@ -63,7 +69,7 @@ export function OrderConfirmationCard({
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2000);
     } catch {
-      // Ignora error de portapapeles en navegadores restringidos
+      // ignore clipboard errors
     }
   };
 
@@ -83,7 +89,6 @@ export function OrderConfirmationCard({
         </button>
       )}
 
-      {/* Código corto legible + sello Pago Protegido */}
       <div className="flex flex-wrap items-center gap-2 pr-10">
         <button
           type="button"
@@ -104,7 +109,6 @@ export function OrderConfirmationCard({
         </span>
       </div>
 
-      {/* Resumen claro del pedido */}
       <div className="space-y-1.5">
         <h2 className="font-brand text-2xl text-ink dark:text-arena leading-tight">
           ¡Pedido confirmado!
@@ -115,8 +119,10 @@ export function OrderConfirmationCard({
           <strong className="text-primary dark:text-brillo">
             {formatBs(receipt.amountMotes)}
           </strong>{" "}
-          <span className="text-xs font-bold text-ink-muted dark:text-arena/75">
-            ({formatMotes(receipt.amountMotes)})
+          <span className="text-xs font-bold text-ink-muted dark:text-arena/80">
+            {isPickup
+              ? "· Retiro en puesto (Bs 0)"
+              : `· +${formatBs(deliveryFeeBs)} envío independiente`}
           </span>
         </p>
         <p className="text-xs sm:text-sm text-ink-muted dark:text-arena/80 font-medium">
@@ -130,43 +136,47 @@ export function OrderConfirmationCard({
         )}
       </div>
 
+      <div className="rounded-2xl eco-alert-success px-3.5 py-2.5 flex items-center gap-2 text-xs font-extrabold">
+        <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span>
+          Cashback Solidario: recibirás{" "}
+          <strong>+{formatMotes(cashbackMotes)}</strong> (no convertibles a
+          efectivo) al confirmar {isPickup ? "tu retiro" : "la entrega"}.
+        </span>
+      </div>
+
       <ProtectedPurchaseBar
         deliveryStatus={delivery?.delivery_status}
         orderStatus={receipt.status}
-        amountBs={receipt.amountMotes}
+        amountBs={receipt.totalPaidBs ?? receipt.amountMotes}
+        fulfillmentMode={isPickup ? "pickup" : "external_delivery"}
       />
 
-      <OnChainEscrowAuditLinks
-        contractId={receipt.contractId}
-        engagementId={receipt.engagementId}
-        fundTxHash={receipt.fundTxHash}
-        releaseTxHash={receipt.releaseTxHash}
-      />
-
-      {/* PIN gigante de entrega para el repartidor */}
       {delivery?.delivery_pin && (
         <div className="rounded-2xl eco-pin-box border-2 border-oro p-4 text-center space-y-2">
           <span className="text-xs font-extrabold uppercase tracking-wider block">
-            Dile este código al repartidor cuando recibas tu pedido:
+            {isPickup
+              ? "Muéstrale este código de retiro a la caserita al recoger en su puesto:"
+              : "Dile este código al repartidor independiente cuando recibas tu pedido:"}
           </span>
           <span className="block font-mono text-5xl font-bold tracking-[0.2em] eco-pin-digits">
             {delivery.delivery_pin}
           </span>
           <div className="pt-1 text-xs font-bold">
-            {delivery.subsidized_by_reserve || delivery.used_free_delivery ? (
+            {isPickup ? (
               <span className="inline-block px-3 py-1 rounded-lg bg-brote/25 border border-brote text-arena">
-                🚲 Envío ecológico gratis incluido
+                🏪 Modalidad Pick-up presencial · Bs 0 de envío
               </span>
             ) : (
               <span className="inline-block px-3 py-1 rounded-lg bg-oro/20 border border-oro/60 text-brillo">
-                🚲 Repartidor de barrio listo para recoger tu pedido
+                🚲 Envío externo independiente ({formatBs(deliveryFeeBs)}) · 100%
+                para el repartidor
               </span>
             )}
           </div>
         </div>
       )}
 
-      {/* Botón opcional Avisar por WhatsApp + enlace a Mi Libreta */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
         <a
           href={whatsappUrl}

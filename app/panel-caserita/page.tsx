@@ -2,17 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePollar } from "@pollar/react";
-import {
-  ensurePollarWalletAndSync,
-  extractCompletedRampOrder,
-  PollarSyncResult,
-} from "@/app/lib/pollarWallet";
 import { compressImageToWebP } from "@/app/lib/imageCompressor";
 import {
   COMMUNITY_COPY,
-  getRechargeStatusLabel,
-  getRechargeStatusMessage,
   normalizeDeliveryStatusKey,
   sanitizeUserError,
   translateBackendMessage,
@@ -26,47 +18,44 @@ import {
 import { CaseritaOrdersTab } from "@/app/components/caserita/CaseritaOrdersTab";
 import { CaseritaStoreTab } from "@/app/components/caserita/CaseritaStoreTab";
 import { QuickProductModal } from "@/app/components/caserita/QuickProductModal";
+import { CommunityLedgerCard } from "@/app/components/CommunityLedgerCard";
+import { BusinessValuationModule } from "@/app/components/BusinessValuationModule";
 import {
   BankQrRechargeModal,
-  RampCreditedEvent,
-  RampPendingEvent,
+  QrCreditedEvent,
+  QrPurpose,
 } from "@/app/components/BankQrRechargeModal";
-import { PollarWalletSection } from "@/app/components/PollarWalletSection";
 import { ThemeToggleSetting } from "@/app/components/ThemeToggleSetting";
 import {
   Delivery,
+  MerchantPlanTier,
   Order,
   Product,
   StorageBucket,
   User,
 } from "@/app/types/ecobanco";
 
-const SUBSCRIPTION_COST = 100;
-
 type AuthStatus = "checking" | "unauthenticated" | "authenticated";
 
 export default function PanelCaseritaPage() {
   const router = useRouter();
-  const { getClient: getPollarClient, logout: pollarLogout } = usePollar();
 
   const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
   const [merchant, setMerchant] = useState<User | null>(null);
-  const [isRampOpen, setIsRampOpen] = useState<boolean>(false);
-  const [pendingRampOrder, setPendingRampOrder] =
-    useState<RampPendingEvent | null>(null);
-  const [isCheckingPendingRamp, setIsCheckingPendingRamp] =
-    useState<boolean>(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
+  const [qrModalPurpose, setQrModalPurpose] = useState<QrPurpose>("fiat_topup");
+  const [qrModalAmountBs, setQrModalAmountBs] = useState<number>(50);
   const disconnectPromiseRef = useRef<Promise<void> | null>(null);
   const hasInitializedRef = useRef<boolean>(false);
-  const pollarLogoutRef = useRef(pollarLogout);
-  pollarLogoutRef.current = pollarLogout;
+
   const [products, setProducts] = useState<Product[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [isTogglingOpen, setIsTogglingOpen] = useState<boolean>(false);
+  const [pickupBusyId, setPickupBusyId] = useState<string | null>(null);
 
-  // Modo de acceso: "login" o "register"
+  // Modo de acceso
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState<boolean>(false);
@@ -85,13 +74,13 @@ export default function PanelCaseritaPage() {
   const [regPhone, setRegPhone] = useState<string>("");
   const [regPin, setRegPin] = useState<string>("");
 
-  // Vista interna: "principal" | "configuracion" y pestañas principales
+  // Vistas y pestañas
   const [activeView, setActiveView] = useState<"principal" | "configuracion">(
     "principal"
   );
-  const [caseritaTab, setCaseritaTab] = useState<"pedidos" | "puesto">(
-    "puesto"
-  );
+  const [caseritaTab, setCaseritaTab] = useState<
+    "pedidos" | "puesto" | "valoracion"
+  >("puesto");
 
   // Estados de Configuración
   const [cfgStoreName, setCfgStoreName] = useState<string>("");
@@ -104,8 +93,9 @@ export default function PanelCaseritaPage() {
   const [cfgMessage, setCfgMessage] = useState<string | null>(null);
   const [cfgError, setCfgError] = useState<string | null>(null);
   const [isSavingConfig, setIsSavingConfig] = useState<boolean>(false);
+  const [upgradingPlan, setUpgradingPlan] = useState<string | null>(null);
 
-  // Modal de Alta / Edición de Producto (3 campos + vista previa)
+  // Modal de Alta / Edición de Producto
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [productStep, setProductStep] = useState<"edit" | "preview">("edit");
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -137,7 +127,6 @@ export default function PanelCaseritaPage() {
     setProducts([]);
     setDeliveries([]);
     setOrders([]);
-    setPendingRampOrder(null);
     setCfgMessage(null);
     setCfgError(null);
     setProductError(null);
@@ -151,8 +140,8 @@ export default function PanelCaseritaPage() {
     try {
       setIsLoadingData(true);
       const [prodRes, delRes] = await Promise.all([
-        fetch("/api/products?includeClosed=true"),
-        fetch("/api/deliveries"),
+        fetch("/api/products?includeClosed=true", { cache: "no-store" }),
+        fetch("/api/deliveries", { cache: "no-store" }),
       ]);
 
       if (prodRes.status === 401 || delRes.status === 401) {
@@ -179,24 +168,6 @@ export default function PanelCaseritaPage() {
     }
   }, [resetToLoginState]);
 
-  const refreshSessionAndData = useCallback(async () => {
-    try {
-      const userRes = await fetch("/api/users");
-      const userData = await userRes.json();
-      if (userRes.ok && userData.merchant?.isLoggedIn) {
-        setMerchant(userData.merchant);
-        syncConfigFields(userData.merchant);
-        setAuthStatus("authenticated");
-        await loadProtectedMerchantData();
-      } else {
-        resetToLoginState();
-      }
-    } catch {
-      setCfgError(COMMUNITY_COPY.defaultError);
-    }
-  }, [loadProtectedMerchantData, resetToLoginState, syncConfigFields]);
-
-  // Exige verificación explícita de sesión; en recarga o entrada con ?login=1 va directo al login
   useEffect(() => {
     if (hasInitializedRef.current) return;
     hasInitializedRef.current = true;
@@ -214,10 +185,7 @@ export default function PanelCaseritaPage() {
         if (active) {
           resetToLoginState();
         }
-        const disconnectTask = disconnectProfileSession(
-          "merchant_logout",
-          pollarLogoutRef.current
-        );
+        const disconnectTask = disconnectProfileSession("merchant_logout");
         disconnectPromiseRef.current = disconnectTask;
         await disconnectTask;
         if (disconnectPromiseRef.current === disconnectTask) {
@@ -227,7 +195,7 @@ export default function PanelCaseritaPage() {
       }
 
       try {
-        const userRes = await fetch("/api/users");
+        const userRes = await fetch("/api/users", { cache: "no-store" });
         const userData = await userRes.json();
         if (!active) return;
 
@@ -255,120 +223,6 @@ export default function PanelCaseritaPage() {
     authStatus === "authenticated" && Boolean(merchant?.isLoggedIn),
     "merchant_logout"
   );
-
-  const handleMerchantPollarSynced = useCallback((result: PollarSyncResult) => {
-    if (!result.synced) return;
-    setMerchant((prev) =>
-      prev
-        ? {
-            ...prev,
-            pollar_user_id: result.pollarUserId ?? prev.pollar_user_id,
-            stellar_address: result.stellarAddress ?? prev.stellar_address,
-          }
-        : prev
-    );
-  }, []);
-
-  const syncMerchantPollarInBackground = useCallback(
-    async (targetMerchant: User | null) => {
-      if (!targetMerchant?.isLoggedIn) return;
-      const result = await ensurePollarWalletAndSync(getPollarClient(), {
-        userId: targetMerchant.id,
-        role: "merchant",
-      });
-      if (result.synced) {
-        handleMerchantPollarSynced(result);
-      }
-    },
-    [getPollarClient, handleMerchantPollarSynced]
-  );
-
-  const confirmCompletedPendingOrder = useCallback(
-    async (orderId: string) => {
-      const client = getPollarClient();
-      const order = await client.getRampOrder(orderId);
-      if (order.state !== "completed") {
-        return { completed: false, state: order.state };
-      }
-
-      const payload = extractCompletedRampOrder(order, client);
-      if (!payload) {
-        return { completed: false, state: order.state };
-      }
-
-      const purpose = merchant?.isProsumer ? "fiat_topup" : "merchant_premium";
-      const res = await fetch("/api/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "confirm_ramp_topup",
-          role: "merchant",
-          purpose,
-          pollar_order_id: payload.pollarOrderId,
-          direction: payload.direction,
-          order_state: payload.orderState,
-          amountBs: payload.amountBs,
-          fiat_currency: payload.fiatCurrency,
-          asset_code: payload.assetCode,
-          crypto_amount: payload.cryptoAmount,
-          onchain_tx_hash: payload.onchainTxHash,
-          pollar_user_id: payload.pollarUserId,
-          stellar_address: payload.stellarAddress,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.merchant) {
-        setMerchant(data.merchant);
-        syncConfigFields(data.merchant);
-        setPendingRampOrder(null);
-        setCfgError(null);
-        setCfgMessage(
-          translateBackendMessage(data.message) ||
-            "¡Recarga confirmada y sumada a tu libreta comunitaria!"
-        );
-        return { completed: true, state: order.state };
-      }
-      if (res.status === 409 && data.duplicate) {
-        setPendingRampOrder(null);
-        await refreshSessionAndData();
-        return { completed: true, state: order.state };
-      }
-      setCfgError(sanitizeUserError(data.error));
-      return { completed: false, state: order.state };
-    },
-    [
-      getPollarClient,
-      merchant?.isProsumer,
-      refreshSessionAndData,
-      syncConfigFields,
-    ]
-  );
-
-  useEffect(() => {
-    if (!pendingRampOrder?.pollarOrderId) return;
-    const controller = new AbortController();
-    const client = getPollarClient();
-
-    client
-      .pollRampOrder(pendingRampOrder.pollarOrderId, {
-        signal: controller.signal,
-        onUpdate: (next) => {
-          if (next.state === "completed") {
-            void confirmCompletedPendingOrder(next.id);
-          } else if (next.state === "failed" || next.state === "refunded") {
-            setPendingRampOrder(null);
-            setCfgError(COMMUNITY_COPY.rechargeFailed);
-          }
-        },
-      })
-      .catch(() => undefined);
-
-    return () => controller.abort();
-  }, [
-    pendingRampOrder?.pollarOrderId,
-    getPollarClient,
-    confirmCompletedPendingOrder,
-  ]);
 
   const uploadToBucket = async (
     bucket: StorageBucket,
@@ -460,7 +314,7 @@ export default function PanelCaseritaPage() {
       if (res.ok) {
         setMerchant(data.merchant);
         setCfgMessage(
-          "Tu QR bancario quedó guardado y listo para recibir cobros."
+          "Tu QR Simple bancario quedó guardado y listo para cobrar directo."
         );
       }
     });
@@ -545,7 +399,6 @@ export default function PanelCaseritaPage() {
         setLoginPhone("");
         setLoginPin("");
         await loadProtectedMerchantData();
-        void syncMerchantPollarInBackground(loggedMerchant);
       };
 
       if (cleanPin.length === 4) {
@@ -640,7 +493,7 @@ export default function PanelCaseritaPage() {
     const cleanPin = regPin.replace(/\D/g, "").slice(0, 4);
     if (cleanPin.length !== 4) {
       setAuthError(
-        "Crea tu clave secreta de 4 números (como la del cajero) para proteger tu puesto."
+        "Crea tu clave secreta de 4 números para proteger tu puesto."
       );
       return;
     }
@@ -680,7 +533,6 @@ export default function PanelCaseritaPage() {
       setRegPhone("");
       setRegPin("");
       await loadProtectedMerchantData();
-      void syncMerchantPollarInBackground(createdMerchant);
     } catch (err) {
       setAuthError(sanitizeUserError(err));
     } finally {
@@ -690,8 +542,7 @@ export default function PanelCaseritaPage() {
 
   const handleMerchantLogout = async (redirectHome = false) => {
     await disconnectProfileSession(
-      redirectHome ? "logout_all" : "merchant_logout",
-      pollarLogout
+      redirectHome ? "logout_all" : "merchant_logout"
     );
     resetToLoginState();
     if (redirectHome) {
@@ -736,60 +587,79 @@ export default function PanelCaseritaPage() {
     }
   };
 
-  const handleUnlockAliada = async (paymentMethod: "motes" | "fiat") => {
+  const handleUpgradePlan = async (plan: "impulso" | "aliado_pro") => {
+    const costBs = plan === "aliado_pro" ? 95 : 45;
     setCfgError(null);
     setCfgMessage(null);
 
-    if (
-      paymentMethod === "fiat" &&
-      Number(merchant?.fiatBs ?? 0) < SUBSCRIPTION_COST
-    ) {
-      setIsRampOpen(true);
+    if (Number(merchant?.fiatBs ?? 0) < costBs) {
+      setQrModalPurpose(
+        plan === "aliado_pro" ? "merchant_aliado_pro" : "merchant_impulso"
+      );
+      setQrModalAmountBs(costBs);
+      setIsQrModalOpen(true);
       return;
     }
 
     try {
+      setUpgradingPlan(plan);
       const res = await fetch("/api/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "merchant_upgrade_subscription",
-          paymentMethod,
+          plan,
         }),
       });
       const data = await res.json();
-
       if (!res.ok) {
         setCfgError(sanitizeUserError(data.error));
         return;
       }
-
       setMerchant(data.merchant);
       syncConfigFields(data.merchant);
       setCfgMessage(
-        paymentMethod === "motes"
-          ? "¡Ya eres Caserita Aliada con tus 100 MOTES! Tu cobro directo a QR bancario y 5 envíos ecológicos gratis ya están activos."
-          : "¡Caserita Aliada activada con 100 Bs! Conservas todos tus MOTES y ya tienes activos tu cobro directo a QR bancario y 5 envíos ecológicos gratis."
+        translateBackendMessage(data.message) ||
+          "¡Plan actualizado con éxito!"
       );
-    } catch (err) {
-      setCfgError(sanitizeUserError(err));
-    }
-  };
-
-  const handleCheckPendingRamp = async () => {
-    if (!pendingRampOrder?.pollarOrderId) return;
-    try {
-      setIsCheckingPendingRamp(true);
-      const outcome = await confirmCompletedPendingOrder(
-        pendingRampOrder.pollarOrderId
-      );
-      if (!outcome.completed) {
-        setCfgMessage(getRechargeStatusMessage(outcome.state));
-      }
     } catch (err) {
       setCfgError(sanitizeUserError(err));
     } finally {
-      setIsCheckingPendingRamp(false);
+      setUpgradingPlan(null);
+    }
+  };
+
+  const handleConfirmPickup = async (deliveryId: string, pin: string) => {
+    try {
+      setPickupBusyId(deliveryId);
+      setCfgError(null);
+      setCfgMessage(null);
+
+      const res = await fetch("/api/deliveries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "merchant_confirm_pickup",
+          deliveryId,
+          pin,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCfgError(sanitizeUserError(data.error));
+        return;
+      }
+      if (data.merchant) setMerchant(data.merchant);
+      if (data.deliveries) setDeliveries(data.deliveries);
+      if (data.orders) setOrders(data.orders);
+      setCfgMessage(
+        translateBackendMessage(data.message) ||
+          "¡Retiro en puesto confirmado!"
+      );
+    } catch (err) {
+      setCfgError(sanitizeUserError(err));
+    } finally {
+      setPickupBusyId(null);
     }
   };
 
@@ -945,23 +815,14 @@ export default function PanelCaseritaPage() {
   const activeOrdersCount = useMemo(
     () =>
       myDeliveries.filter(
-        (d) => normalizeDeliveryStatusKey(d.delivery_status) !== "delivered"
+        (del) => normalizeDeliveryStatusKey(del.delivery_status) !== "delivered"
       ).length,
     [myDeliveries]
   );
-  const currentMotes = Math.round(merchant?.motes ?? 0);
-  const canUnlockWithMotes = currentMotes >= SUBSCRIPTION_COST;
-  const motesProgressPct = Math.min(
-    100,
-    Math.round((currentMotes / SUBSCRIPTION_COST) * 100)
-  );
-  const motesRemaining = Math.max(0, SUBSCRIPTION_COST - currentMotes);
   const isStoreOpen = merchant?.isOpen !== false;
-  const hasBsWalletEnabled = Boolean(
-    merchant?.fiatWalletEnabled || merchant?.isProsumer
-  );
+  const activePlan: MerchantPlanTier =
+    merchant?.merchantPlan || (merchant?.isProsumer ? "aliado_pro" : "base");
 
-  // GUARDIA 1: Verificación de sesión (nunca muestra el dashboard ni perfil vacío)
   if (authStatus === "checking") {
     return (
       <div className="min-h-screen eco-page font-sans flex flex-col justify-center px-4 py-8">
@@ -980,7 +841,6 @@ export default function PanelCaseritaPage() {
     );
   }
 
-  // GUARDIA 2: PANTALLA DE INGRESO / REGISTRO DE CASERITAS
   if (authStatus !== "authenticated" || !merchant?.isLoggedIn) {
     return (
       <div className="min-h-screen eco-page font-sans flex flex-col justify-center px-4 py-8">
@@ -1007,7 +867,7 @@ export default function PanelCaseritaPage() {
                 Ingresa a tu puesto o abre uno gratis para vender en tu barrio.
               </p>
               <span className="inline-block px-3 py-1 rounded-full eco-alert-success text-xs font-extrabold">
-                {COMMUNITY_COPY.zeroCommission}
+                {COMMUNITY_COPY.zeroCommission} · {COMMUNITY_COPY.pickupFree}
               </span>
             </div>
 
@@ -1180,9 +1040,9 @@ export default function PanelCaseritaPage() {
 
   return (
     <div className="min-h-screen eco-page font-sans pb-16">
-      <main className="max-w-md sm:max-w-2xl mx-auto px-4 pt-6 space-y-5">
-        {/* Barra superior minimalista */}
-        <div className="flex items-center justify-between gap-2">
+      <main className="max-w-md sm:max-w-3xl mx-auto px-4 pt-6 space-y-5">
+        {/* Barra superior */}
+        <div className="no-print flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => void handleMerchantLogout(true)}
@@ -1225,30 +1085,28 @@ export default function PanelCaseritaPage() {
 
         {/* Mensajes globales */}
         {cfgMessage && (
-          <div className="p-3.5 rounded-2xl eco-alert-success text-sm font-bold">
+          <div className="no-print p-3.5 rounded-2xl eco-alert-success text-sm font-bold">
             ✅ {cfgMessage}
           </div>
         )}
         {cfgError && (
-          <div className="p-3.5 rounded-2xl eco-alert-error text-sm font-bold">
+          <div className="no-print p-3.5 rounded-2xl eco-alert-error text-sm font-bold">
             ⚠️ {cfgError}
           </div>
         )}
 
         {activeView === "configuracion" ? (
-          /* VISTA DE CONFIGURACIÓN (Tema oscuro + Ajustes del Puesto + Caserita Aliada) */
           <section className="rounded-2xl eco-card p-5 sm:p-6 space-y-6">
             <div className="border-b border-oro/20 pb-3">
               <h2 className="font-brand text-2xl eco-text">
                 ⚙️ Configuración de tu Puesto
               </h2>
               <p className="text-sm eco-text-muted">
-                Edita los datos de tu puesto, activa el modo oscuro o configura
-                tu cobro con QR bancario.
+                Edita los datos de tu puesto, configura tu QR Simple bancario o
+                elige un plan promocional opcional.
               </p>
             </div>
 
-            {/* Selector de Tema Oscuro (solo disponible en Configuración) */}
             <ThemeToggleSetting />
 
             <form onSubmit={handleSaveConfig} className="space-y-4">
@@ -1278,7 +1136,7 @@ export default function PanelCaseritaPage() {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file)
-                          uploadToBucket("avatars", file, setCfgAvatarUrl);
+                          void uploadToBucket("avatars", file, setCfgAvatarUrl);
                       }}
                       className="hidden"
                     />
@@ -1358,91 +1216,120 @@ export default function PanelCaseritaPage() {
                 />
               </div>
 
-              {/* Caserita Aliada y QR Bancario */}
+              {/* QR Simple bancario disponible desde Plan Base */}
+              <div className="rounded-2xl eco-card-green p-4 space-y-2.5">
+                <label className="block text-xs font-bold uppercase eco-text-green">
+                  Tu Código QR Simple Bancario (Cobro directo en Bs · 0% comisión)
+                </label>
+                <div className="flex items-center gap-3.5">
+                  {cfgBankQrUrl && (
+                    <img
+                      src={cfgBankQrUrl}
+                      alt="QR Bancario"
+                      className="w-20 h-20 rounded-xl object-cover border-2 border-oro"
+                    />
+                  )}
+                  <label className="px-4 py-3 rounded-xl eco-btn-ghost text-xs sm:text-sm font-extrabold cursor-pointer">
+                    {uploadingBucket === "qr-bancarios"
+                      ? "Guardando QR..."
+                      : "📲 Subir Imagen de tu QR Simple"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBankQrUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Planes escalonados de visibilidad y co-subsidio (en Bs, nunca 100% MOTES) */}
               <div className="pt-4 border-t border-oro/20 space-y-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-xs font-extrabold uppercase eco-text-gold block">
-                      🌟 Caserita Aliada (100 MOTES o 100 Bs)
-                    </span>
-                    <h3 className="font-brand text-lg eco-text">
-                      Cobro directo a tu QR bancario + 5 envíos ecológicos
-                    </h3>
-                  </div>
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase shrink-0 ${
-                      merchant?.isProsumer
-                        ? "bg-brote text-bosque"
-                        : "eco-inset eco-text-gold"
-                    }`}
-                  >
-                    {merchant?.isProsumer ? "Activa" : "Plan Gratuito"}
+                <div>
+                  <span className="text-xs font-extrabold uppercase eco-text-gold block">
+                    Planes Opcionales para Puestos (0% comisión en todos)
                   </span>
+                  <h3 className="font-brand text-lg eco-text">
+                    Visibilidad local y bonos promocionales de envío
+                  </h3>
                 </div>
 
-                {!merchant?.isProsumer ? (
-                  <div className="rounded-2xl eco-inset p-4 space-y-3">
-                    <p className="text-sm eco-text-muted leading-relaxed">
-                      Llevas{" "}
-                      <strong className="eco-text-gold">{currentMotes}</strong>{" "}
-                      de <strong className="eco-text-gold">100 MOTES</strong> en
-                      ventas. Al llegar a 100 se desbloquea gratis, o puedes
-                      activarla hoy mismo con 100 Bs.
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* Plan Base */}
+                  <div
+                    className={`rounded-2xl p-4 space-y-2 border ${
+                      activePlan === "base"
+                        ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30"
+                        : "eco-inset border-oro/20"
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold uppercase eco-text-green">
+                      Plan Base · 0 Bs
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        disabled={!canUnlockWithMotes}
-                        onClick={() => handleUnlockAliada("motes")}
-                        className={`py-3 px-3 rounded-xl font-extrabold text-xs uppercase transition ${
-                          canUnlockWithMotes
-                            ? "bg-gradient-to-r from-brote to-[#5cd060] text-bosque shadow-green-glow"
-                            : "eco-btn-ghost opacity-60 cursor-not-allowed"
-                        }`}
-                      >
-                        {canUnlockWithMotes
-                          ? "🌱 Activar con 100 MOTES"
-                          : `Faltan ${motesRemaining} MOTES`}
-                      </button>
+                    <p className="text-xs eco-text-muted">
+                      Catálogo + QR Simple + Pick-up Bs 0 + Valoración.
+                    </p>
+                    <span className="inline-block text-[11px] font-bold eco-text">
+                      {activePlan === "base" ? "✅ Activo" : "Incluido siempre"}
+                    </span>
+                  </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleUnlockAliada("fiat")}
-                        className="py-3 px-3 rounded-xl bg-gradient-to-r from-oro via-brillo to-oro text-bosque font-extrabold text-xs uppercase shadow-gold-glow"
-                      >
-                        {Number(merchant?.fiatBs ?? 0) >= SUBSCRIPTION_COST
-                          ? "✅ Activar con mi saldo (100 Bs)"
-                          : "📲 Activar con QR (100 Bs)"}
-                      </button>
-                    </div>
+                  {/* Plan Impulso */}
+                  <div
+                    className={`rounded-2xl p-4 space-y-2.5 border ${
+                      activePlan === "impulso"
+                        ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30"
+                        : "eco-inset border-oro/25"
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold uppercase eco-text-gold">
+                      Plan Impulso · 45 Bs/mes
+                    </p>
+                    <p className="text-xs eco-text-muted">
+                      Prioridad zonal + <strong>3 bonos envío Bs 5</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={upgradingPlan !== null}
+                      onClick={() => void handleUpgradePlan("impulso")}
+                      className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-oro to-brillo text-bosque font-extrabold text-xs uppercase shadow disabled:opacity-60"
+                    >
+                      {upgradingPlan === "impulso"
+                        ? "Activando..."
+                        : Number(merchant?.fiatBs ?? 0) >= 45
+                          ? "Activar con saldo (45 Bs)"
+                          : "Activar con QR (45 Bs)"}
+                    </button>
                   </div>
-                ) : (
-                  <div className="rounded-2xl eco-card-green p-4 space-y-2.5">
-                    <label className="block text-xs font-bold uppercase eco-text-green">
-                      Tu Código QR Bancario (Para recibir pagos en Bs)
-                    </label>
-                    <div className="flex items-center gap-3.5">
-                      {cfgBankQrUrl && (
-                        <img
-                          src={cfgBankQrUrl}
-                          alt="QR Bancario"
-                          className="w-20 h-20 rounded-xl object-cover border-2 border-oro"
-                        />
-                      )}
-                      <label className="px-4 py-3 rounded-xl eco-btn-ghost text-xs sm:text-sm font-extrabold cursor-pointer">
-                        {uploadingBucket === "qr-bancarios"
-                          ? "Guardando QR..."
-                          : "📲 Subir Imagen de tu QR Bancario"}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleBankQrUpload}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
+
+                  {/* Plan Aliado Pro */}
+                  <div
+                    className={`rounded-2xl p-4 space-y-2.5 border ${
+                      activePlan === "aliado_pro"
+                        ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30"
+                        : "eco-inset border-oro/25"
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold uppercase eco-text-gold">
+                      Aliado Pro · 95 Bs/mes
+                    </p>
+                    <p className="text-xs eco-text-muted">
+                      Sello Aliado Pro + <strong>5 bonos envío Bs 5</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={upgradingPlan !== null}
+                      onClick={() => void handleUpgradePlan("aliado_pro")}
+                      className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-brote to-[#5cd060] text-bosque font-extrabold text-xs uppercase shadow disabled:opacity-60"
+                    >
+                      {upgradingPlan === "aliado_pro"
+                        ? "Activando..."
+                        : Number(merchant?.fiatBs ?? 0) >= 95
+                          ? "Activar con saldo (95 Bs)"
+                          : "Activar con QR (95 Bs)"}
+                    </button>
                   </div>
-                )}
+                </div>
               </div>
 
               <button
@@ -1455,10 +1342,9 @@ export default function PanelCaseritaPage() {
             </form>
           </section>
         ) : (
-          /* PERFIL LIMPIO DE LA CASERITA EN ORDEN ESTRICTO DE PRIORIDAD */
           <>
-            {/* 1. PRIORIDAD 1: Nombre del puesto, propietaria, información y número de contacto */}
-            <header className="rounded-2xl eco-card p-5 space-y-3.5">
+            {/* Cabecera del puesto */}
+            <header className="no-print rounded-2xl eco-card p-5 space-y-3.5">
               <div className="flex items-start gap-4">
                 <label className="relative cursor-pointer shrink-0">
                   <input
@@ -1502,7 +1388,6 @@ export default function PanelCaseritaPage() {
                 </div>
               </div>
 
-              {/* Información del puesto */}
               <div className="pt-3 border-t border-oro/20 space-y-1.5 text-sm">
                 {merchant?.storeDescription ? (
                   <p className="eco-text">{merchant.storeDescription}</p>
@@ -1521,23 +1406,23 @@ export default function PanelCaseritaPage() {
               </div>
             </header>
 
-            {/* Navegación simple en 2 pestañas grandes */}
+            {/* Navegación en 3 pestañas grandes */}
             <nav
               aria-label="Secciones del puesto"
-              className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl eco-inset"
+              className="no-print grid grid-cols-3 gap-2 p-1.5 rounded-2xl eco-inset"
             >
               <button
                 type="button"
                 onClick={() => setCaseritaTab("pedidos")}
-                className={`min-h-[56px] px-3 py-3 rounded-xl text-sm sm:text-base font-extrabold transition flex items-center justify-center gap-2 ${
+                className={`min-h-[54px] px-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 ${
                   caseritaTab === "pedidos"
                     ? "bg-gradient-to-r from-oro to-brillo text-bosque shadow"
                     : "eco-text-muted hover:eco-text"
                 }`}
               >
-                <span>📦 Mis Pedidos</span>
+                <span>📦 Pedidos</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-extrabold ${
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
                     activeOrdersCount > 0
                       ? "bg-brote text-bosque"
                       : "bg-oro/20 eco-text-gold"
@@ -1552,16 +1437,28 @@ export default function PanelCaseritaPage() {
               <button
                 type="button"
                 onClick={() => setCaseritaTab("puesto")}
-                className={`min-h-[56px] px-3 py-3 rounded-xl text-sm sm:text-base font-extrabold transition flex items-center justify-center gap-2 ${
+                className={`min-h-[54px] px-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 ${
                   caseritaTab === "puesto"
                     ? "bg-gradient-to-r from-brote to-[#5cd060] text-bosque shadow"
                     : "eco-text-muted hover:eco-text"
                 }`}
               >
-                <span>🏪 Vender / Mi Puesto</span>
-                <span className="px-2 py-0.5 rounded-full bg-bosque/15 dark:bg-bosque/40 text-xs font-extrabold">
+                <span>🏪 Mi Puesto</span>
+                <span className="px-2 py-0.5 rounded-full bg-bosque/15 dark:bg-bosque/40 text-[11px] font-extrabold">
                   {myProducts.length}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCaseritaTab("valoracion")}
+                className={`min-h-[54px] px-2.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition flex items-center justify-center gap-1.5 ${
+                  caseritaTab === "valoracion"
+                    ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-bosque shadow"
+                    : "eco-text-muted hover:eco-text"
+                }`}
+              >
+                <span>📊 Valoración</span>
               </button>
             </nav>
 
@@ -1570,7 +1467,19 @@ export default function PanelCaseritaPage() {
                 deliveries={myDeliveries}
                 orderById={orderById}
                 isLoading={isLoadingData}
+                pickupBusyId={pickupBusyId}
                 onRefresh={() => void loadProtectedMerchantData()}
+                onConfirmPickup={(deliveryId, pin) =>
+                  void handleConfirmPickup(deliveryId, pin)
+                }
+              />
+            ) : caseritaTab === "valoracion" ? (
+              <BusinessValuationModule
+                merchantId={merchant?.id}
+                defaultStoreName={merchant?.storeName}
+                defaultOwnerName={merchant?.name}
+                defaultZone={merchant?.address}
+                compact
               />
             ) : (
               merchant && (
@@ -1580,64 +1489,27 @@ export default function PanelCaseritaPage() {
                   isLoadingData={isLoadingData}
                   isStoreOpen={isStoreOpen}
                   isTogglingOpen={isTogglingOpen}
-                  currentMotes={currentMotes}
-                  subscriptionCost={SUBSCRIPTION_COST}
-                  motesProgressPct={motesProgressPct}
                   onToggleStoreOpen={handleToggleStoreOpen}
                   onOpenConfig={() => setActiveView("configuracion")}
                   onOpenCreateProduct={openCreateModal}
                   onOpenEditProduct={openEditModal}
                   onDeleteProduct={handleDeleteProduct}
                   libretaSlot={
-                    merchant.isLoggedIn && hasBsWalletEnabled ? (
-                      <div className="space-y-2.5">
-                        <PollarWalletSection
-                          role="merchant"
-                          userId={merchant.id}
-                          savedStellarAddress={merchant.stellar_address}
-                          savedPollarUserId={merchant.pollar_user_id}
-                          mode="profile-badge"
-                          compact
-                          balanceBs={merchant.fiatBs ?? 0}
-                          balanceMotes={currentMotes}
-                          rechargeAmountBs={SUBSCRIPTION_COST}
-                          rechargePurpose="fiat_topup"
-                          movementsCount={myDeliveries.length}
-                          onViewMovements={() => setCaseritaTab("pedidos")}
-                          onOpenRecharge={() => setIsRampOpen(true)}
-                          onSynced={handleMerchantPollarSynced}
-                        />
-
-                        {pendingRampOrder && (
-                          <div className="rounded-xl eco-card-gold p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="font-bold eco-text-gold">
-                              ⏳ {getRechargeStatusLabel(pendingRampOrder.state)}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={isCheckingPendingRamp}
-                              onClick={handleCheckPendingRamp}
-                              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-oro to-brillo text-bosque font-extrabold uppercase disabled:opacity-60"
-                            >
-                              {isCheckingPendingRamp
-                                ? "Verificando..."
-                                : "🔄 Verificar recarga"}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      merchant.isLoggedIn && (
-                        <PollarWalletSection
-                          role="merchant"
-                          userId={merchant.id}
-                          savedStellarAddress={merchant.stellar_address}
-                          savedPollarUserId={merchant.pollar_user_id}
-                          mode="auth-entry"
-                          onSynced={handleMerchantPollarSynced}
-                        />
-                      )
-                    )
+                    <CommunityLedgerCard
+                      role="merchant"
+                      balanceBs={merchant.fiatBs ?? 0}
+                      balanceMotes={merchant.motes ?? 0}
+                      moteCyclesIdle={merchant.moteCyclesIdle ?? 0}
+                      rechargeAmountBs={45}
+                      movementsCount={myDeliveries.length}
+                      onViewMovements={() => setCaseritaTab("pedidos")}
+                      onOpenRecharge={() => {
+                        setQrModalPurpose("fiat_topup");
+                        setQrModalAmountBs(50);
+                        setIsQrModalOpen(true);
+                      }}
+                      compact
+                    />
                   }
                 />
               )
@@ -1646,7 +1518,6 @@ export default function PanelCaseritaPage() {
         )}
       </main>
 
-      {/* MODAL SUBIR / EDITAR PRODUCTO EN 3 PASOS */}
       <QuickProductModal
         open={isModalOpen}
         step={productStep}
@@ -1671,42 +1542,34 @@ export default function PanelCaseritaPage() {
         onClose={() => setIsModalOpen(false)}
       />
 
-      {/* Modal de recarga / activación con QR bancario */}
       <BankQrRechargeModal
-        open={isRampOpen}
+        open={isQrModalOpen}
         role="merchant"
-        userId={merchant?.id}
-        purpose={merchant?.isProsumer ? "fiat_topup" : "merchant_premium"}
-        amountBs={SUBSCRIPTION_COST}
+        purpose={qrModalPurpose}
+        amountBs={qrModalAmountBs}
         subtitle={
-          merchant?.isProsumer
-            ? "Recarga saldo en Bolivianos (Bs) escaneando el QR desde tu banco."
-            : "Recarga 100 Bs con el QR de tu banco para activar tu cuenta de Caserita Aliada."
+          qrModalPurpose === "merchant_aliado_pro"
+            ? "Activa Plan Aliado Pro (95 Bs/mes) con QR Simple para recibir 5 bonos de envío Bs 5."
+            : qrModalPurpose === "merchant_impulso"
+              ? "Activa Plan Impulso (45 Bs/mes) con QR Simple para recibir 3 bonos de envío Bs 5."
+              : "Recarga saldo operativo en Bolivianos (Bs) mediante QR Simple."
         }
-        onRampCredited={(event: RampCreditedEvent) => {
+        onQrCredited={(event: QrCreditedEvent) => {
           if (event.merchant) {
             setMerchant(event.merchant);
             syncConfigFields(event.merchant);
           }
-          setPendingRampOrder(null);
           setCfgError(null);
           setCfgMessage(
             translateBackendMessage(event.message) ||
-              "¡Recarga confirmada y sumada a tu libreta comunitaria!"
+              "¡Operación confirmada por QR Simple!"
           );
-          setIsRampOpen(false);
+          setIsQrModalOpen(false);
         }}
-        onRampPending={(pending) => {
-          setPendingRampOrder(pending);
-          setCfgError(null);
-          setCfgMessage(getRechargeStatusMessage(pending.state));
-        }}
-        onRampError={(errMsg) => {
+        onQrError={(errMsg) => {
           setCfgError(sanitizeUserError(errMsg));
         }}
-        onClose={() => {
-          setIsRampOpen(false);
-        }}
+        onClose={() => setIsQrModalOpen(false)}
       />
     </div>
   );

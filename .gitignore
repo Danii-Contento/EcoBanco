@@ -26,3 +26,6 @@ yarn-error.log*
 next-env.d.ts
 /vercel
 .vercel
+
+# Documentos privados y propuestas comerciales locales (no subir a GitHub público)
+propuesta-bancosol/

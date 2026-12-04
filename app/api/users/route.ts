@@ -9,9 +9,14 @@ import {
   normalizeBolivianPhone,
   readSession,
 } from "@/app/lib/session";
-import { clearMerchantRuntimeCache, createEmptyBuyer, db } from "@/app/lib/store";
+import {
+  clearMerchantRuntimeCache,
+  createEmptyBuyer,
+  db,
+  MERCHANT_PLANS,
+} from "@/app/lib/store";
 import { sanitizeUserError } from "@/app/lib/friendlyCopy";
-import { RiderVehicleType } from "@/app/types/ecobanco";
+import { MerchantPlanTier, RiderVehicleType } from "@/app/types/ecobanco";
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,14 +30,10 @@ export async function GET(request: NextRequest) {
         activeBuyerType: state.activeBuyerType,
       })
     );
-  } catch (err) {
-    console.error(
-      "[EcoBanco Users API][GET]",
-      err instanceof Error ? err.message : "unknown_error"
-    );
+  } catch {
     return applyNoStoreHeaders(
       NextResponse.json(
-        { error: "No se pudieron cargar los usuarios desde Supabase." },
+        { error: "No se pudieron cargar los usuarios en este momento." },
         { status: 500 }
       )
     );
@@ -63,7 +64,6 @@ export async function POST(request: NextRequest) {
       avatarUrl,
       bankQrUrl,
       isOpen,
-      paymentMethod,
       amountBs,
       buyerType,
       vehicleType,
@@ -71,42 +71,12 @@ export async function POST(request: NextRequest) {
       selfieUrl,
       ciPhotoUrl,
       ci_photo_url,
-      userId,
       role,
       purpose,
-      pollar_order_id,
-      pollarOrderId,
-      direction,
-      order_state,
-      orderState,
-      fiat_currency,
-      fiatCurrency,
-      asset_code,
-      assetCode,
-      crypto_amount,
-      cryptoAmount,
-      onchain_tx_hash,
-      onchainTxHash,
-      pollar_user_id,
-      stellar_address,
-      pollarUserId,
-      stellarAddress,
       orderRef,
       order_ref,
+      plan,
     } = body;
-
-    const resolvedPollarUserId =
-      pollar_user_id !== undefined
-        ? String(pollar_user_id || "")
-        : pollarUserId !== undefined
-        ? String(pollarUserId || "")
-        : undefined;
-    const resolvedStellarAddress =
-      stellar_address !== undefined
-        ? String(stellar_address || "")
-        : stellarAddress !== undefined
-        ? String(stellarAddress || "")
-        : undefined;
 
     if (
       action === "logout_all" ||
@@ -208,10 +178,6 @@ export async function POST(request: NextRequest) {
         String(ownerName || ""),
         String(storeName || ""),
         normalizedPhone,
-        {
-          pollarUserId: resolvedPollarUserId,
-          stellarAddress: resolvedStellarAddress,
-        },
         password !== undefined ? String(password) : undefined
       );
 
@@ -308,9 +274,9 @@ export async function POST(request: NextRequest) {
           )
         );
       }
-      const method: "motes" | "fiat" =
-        paymentMethod === "motes" ? "motes" : "fiat";
-      const result = await db.upgradeMerchantSubscription(session, method);
+      const resolvedPlan: Exclude<MerchantPlanTier, "base"> =
+        plan === "aliado_pro" ? "aliado_pro" : "impulso";
+      const result = await db.upgradeMerchantPlan(session, resolvedPlan);
 
       if (!result.ok) {
         return applyNoStoreHeaders(
@@ -319,12 +285,10 @@ export async function POST(request: NextRequest) {
       }
 
       const state = await db.getSessionUsers(session);
+      const spec = MERCHANT_PLANS[resolvedPlan];
       return applyNoStoreHeaders(
         NextResponse.json({
-          message:
-            method === "motes"
-              ? "¡Caserita Aliada activada con tus 100 MOTES de ventas! Tu cobro por QR bancario y 5 envíos ecológicos incluidos ya están activos."
-              : "¡Caserita Aliada activada con 100 Bs! Conservas todos tus MOTES y ya tienes activos tu cobro por QR bancario y 5 envíos ecológicos incluidos.",
+          message: `¡${spec.name} (${spec.priceBs} Bs/mes) activado! Se sumaron ${spec.vouchers} bonos de co-subsidio de envío (Bs 5 c/u).`,
           buyer: state.buyer,
           merchant: result.merchant,
           activeBuyerType: state.activeBuyerType,
@@ -368,8 +332,6 @@ export async function POST(request: NextRequest) {
         pin: resolvedPin,
         deliveryAddress: resolvedAddress,
         referralCode: resolvedRef || undefined,
-        pollarUserId: resolvedPollarUserId,
-        stellarAddress: resolvedStellarAddress,
       });
       if (!result.ok || !result.buyer) {
         return applyNoStoreHeaders(
@@ -439,130 +401,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (action === "confirm_fiat_topup") {
-      const result = await db.confirmFiatTopup();
-      return applyNoStoreHeaders(
-        NextResponse.json({ error: result.error }, { status: 400 })
-      );
-    }
-
-    if (action === "confirm_ramp_topup") {
-      const targetRole: "buyer" | "merchant" =
-        role === "merchant" ? "merchant" : "buyer";
-      const resolvedPurpose =
-        purpose === "prosumer_subscription"
-          ? "prosumer_subscription"
-          : purpose === "merchant_premium"
-          ? "merchant_premium"
+    if (action === "web2_qr_topup") {
+      const resolvedPurpose:
+        | "fiat_topup"
+        | "merchant_impulso"
+        | "merchant_aliado_pro" =
+        purpose === "merchant_impulso"
+          ? "merchant_impulso"
+          : purpose === "merchant_aliado_pro"
+          ? "merchant_aliado_pro"
           : "fiat_topup";
-      const resolvedOrderId = String(pollar_order_id || pollarOrderId || "");
-      const resolvedOrderState = String(order_state || orderState || "");
-      const resolvedFiat = String(fiat_currency || fiatCurrency || "BOB");
-      const resolvedAsset = String(asset_code || assetCode || "USDC");
-      const resolvedCryptoRaw =
-        crypto_amount !== undefined ? crypto_amount : cryptoAmount;
-      const resolvedCrypto =
-        resolvedCryptoRaw !== undefined && resolvedCryptoRaw !== null
-          ? Number(resolvedCryptoRaw)
-          : null;
-      const resolvedTxHash = String(
-        onchain_tx_hash || onchainTxHash || ""
-      ).trim();
 
-      const result = await db.confirmRampTopup(session, {
-        role: targetRole,
-        purpose: resolvedPurpose,
-        pollarOrderId: resolvedOrderId,
-        direction: String(direction || ""),
-        orderState: resolvedOrderState,
-        amountBs: Number(amountBs),
-        fiatCurrency: resolvedFiat,
-        assetCode: resolvedAsset,
-        cryptoAmount: resolvedCrypto,
-        onchainTxHash: resolvedTxHash || null,
-        pollarUserId: resolvedPollarUserId || null,
-        stellarAddress: resolvedStellarAddress || null,
-      });
-
-      if (!result.ok) {
-        return applyNoStoreHeaders(
-          NextResponse.json(
-            {
-              error: sanitizeUserError(result.error),
-              duplicate: Boolean(result.duplicate),
-            },
-            { status: result.duplicate ? 409 : 400 }
-          )
-        );
-      }
-
-      const state = await db.getSessionUsers(session);
-      const creditedRounded = Math.round(result.creditedBs ?? Number(amountBs));
-      const successMessage =
-        resolvedPurpose === "prosumer_subscription"
-          ? "¡Club Vecino activado con éxito! Se acreditaron +50 MOTES y 5 envíos ecológicos incluidos."
-          : resolvedPurpose === "merchant_premium"
-          ? "¡Caserita Aliada activada con éxito! Tu cobro directo a QR bancario y 5 envíos ecológicos están listos."
-          : `¡Recarga de ${creditedRounded} Bs acreditada en tu libreta comunitaria!`;
-
-      return applyNoStoreHeaders(
-        NextResponse.json({
-          message: successMessage,
-          creditedBs: result.creditedBs,
-          pollarOrderId: result.pollarOrderId,
-          buyer: state.buyer,
-          merchant: state.merchant,
-          activeBuyerType: state.activeBuyerType,
-        })
-      );
-    }
-
-    if (action === "testnet_qr_topup") {
-      const resolvedPurpose =
-        purpose === "prosumer_subscription"
-          ? "prosumer_subscription"
-          : purpose === "merchant_premium"
-          ? "merchant_premium"
-          : "fiat_topup";
       const targetRole: "buyer" | "merchant" =
-        resolvedPurpose === "merchant_premium"
-          ? "merchant"
-          : resolvedPurpose === "prosumer_subscription"
-          ? "buyer"
-          : role === "merchant"
+        resolvedPurpose.startsWith("merchant_") || role === "merchant"
           ? "merchant"
           : "buyer";
 
-      if (targetRole === "merchant" && !session.merchantId) {
-        return applyNoStoreHeaders(
-          NextResponse.json(
-            {
-              error:
-                "Debes iniciar sesión como caserita para completar esta recarga.",
-            },
-            { status: session.buyerId || session.riderId ? 403 : 401 }
-          )
-        );
-      }
-      if (targetRole === "buyer" && !session.buyerId) {
-        return applyNoStoreHeaders(
-          NextResponse.json(
-            {
-              error:
-                "Debes iniciar sesión como vecino para completar esta recarga.",
-            },
-            { status: session.merchantId || session.riderId ? 403 : 401 }
-          )
-        );
-      }
-
-      const result = await db.executeTestnetQrTopup(session, {
+      const result = await db.executeWeb2QrTopup(session, {
         role: targetRole,
         purpose: resolvedPurpose,
         amountBs: Number(amountBs),
         orderRef: String(orderRef || order_ref || ""),
-        pollarUserId: resolvedPollarUserId || null,
-        stellarAddress: resolvedStellarAddress || null,
       });
 
       if (!result.ok) {
@@ -587,64 +446,22 @@ export async function POST(request: NextRequest) {
       const state = await db.getSessionUsers(session);
       const creditedRounded = Math.round(result.creditedBs ?? Number(amountBs));
       const successMessage =
-        resolvedPurpose === "prosumer_subscription"
-          ? "¡Club Vecino activado con éxito! Se acreditaron +50 MOTES y 5 envíos ecológicos incluidos."
-          : resolvedPurpose === "merchant_premium"
-          ? "¡Caserita Aliada activada con éxito! Tu cobro directo a QR bancario y 5 envíos ecológicos están listos."
-          : `¡Recarga de ${creditedRounded} Bs acreditada en tu libreta comunitaria!`;
+        resolvedPurpose === "merchant_impulso"
+          ? "¡Plan Impulso (45 Bs/mes) activado con QR Simple!"
+          : resolvedPurpose === "merchant_aliado_pro"
+          ? "¡Plan Aliado Pro (95 Bs/mes) activado con QR Simple!"
+          : `¡Recarga de ${creditedRounded} Bs acreditada en tu libreta!`;
 
       return applyNoStoreHeaders(
         NextResponse.json({
           message: successMessage,
           creditedBs: result.creditedBs,
-          pollarOrderId: result.pollarOrderId,
-          onchainTxHash: result.onchainTxHash,
-          treasuryPublic: result.treasuryPublic,
+          qrReference: result.qrReference,
           buyer: state.buyer,
           merchant: state.merchant,
           activeBuyerType: state.activeBuyerType,
         })
       );
-    }
-
-    if (action === "pollar_login") {
-      const targetRole: "buyer" | "merchant" | "rider" =
-        role === "merchant"
-          ? "merchant"
-          : role === "rider"
-          ? "rider"
-          : "buyer";
-
-      const lookup = await db.lookupUserByPollarSession({
-        role: targetRole,
-        pollarUserId: resolvedPollarUserId,
-        stellarAddress: resolvedStellarAddress,
-        email: email ? String(email) : undefined,
-      });
-
-      if (!lookup.ok || !lookup.userRow) {
-        return applyNoStoreHeaders(
-          NextResponse.json({ matched: false }, { status: 200 })
-        );
-      }
-
-      clearMerchantRuntimeCache(session.merchantId);
-      const nextSession =
-        targetRole === "merchant"
-          ? createExclusiveMerchantSession(lookup.userRow.id)
-          : targetRole === "rider"
-          ? createExclusiveRiderSession(lookup.userRow.id)
-          : createExclusiveBuyerSession(lookup.userRow.id);
-
-      const state = await db.getSessionUsers(nextSession);
-      const res = NextResponse.json({
-        matched: true,
-        buyer: state.buyer,
-        merchant: state.merchant,
-        rider: state.rider,
-        activeBuyerType: state.activeBuyerType,
-      });
-      return applySessionCookie(res, nextSession);
     }
 
     if (action === "rider_login") {
@@ -692,8 +509,6 @@ export async function POST(request: NextRequest) {
         password: String(password || body.pin || ""),
         selfieUrl: String(selfieUrl || ""),
         ciPhotoUrl: resolvedCiPhoto,
-        pollarUserId: resolvedPollarUserId,
-        stellarAddress: resolvedStellarAddress,
       });
       if (!result.ok || !result.rider) {
         return applyNoStoreHeaders(
@@ -712,50 +527,16 @@ export async function POST(request: NextRequest) {
       return applySessionCookie(res, nextSession);
     }
 
-    if (action === "upgrade_prosumer") {
-      if (!session.buyerId) {
-        return applyNoStoreHeaders(
-          NextResponse.json(
-            { error: "Debes iniciar sesión como vecino para activar el Club Vecino." },
-            { status: session.merchantId || session.riderId ? 403 : 401 }
-          )
-        );
-      }
-      const result = await db.upgradeBuyerProsumer(session);
-      if (!result.ok) {
-        return applyNoStoreHeaders(
-          NextResponse.json({ error: result.error }, { status: 400 })
-        );
-      }
-      const state = await db.getSessionUsers(session);
-      return applyNoStoreHeaders(
-        NextResponse.json({
-          buyer: result.buyer,
-          merchant: state.merchant,
-          activeBuyerType: state.activeBuyerType,
-        })
-      );
-    }
-
-    if (action === "referral_reward") {
-      return applyNoStoreHeaders(
-        NextResponse.json(
-          {
-            error:
-              "Los bonos de referido solo se acreditan automáticamente cuando un usuario nuevo real se registra usando tu código de referido.",
-          },
-          { status: 400 }
-        )
-      );
-    }
-
     if (action === "set_buyer_type") {
       const nextType: "buyer" | "merchant" =
         buyerType === "merchant" ? "merchant" : "buyer";
       if (nextType === "merchant" && !session.merchantId) {
         return applyNoStoreHeaders(
           NextResponse.json(
-            { error: "Solo una caserita autenticada puede cambiar al modo comerciante." },
+            {
+              error:
+                "Solo una caserita autenticada puede cambiar al modo comerciante.",
+            },
             { status: 403 }
           )
         );
@@ -775,48 +556,12 @@ export async function POST(request: NextRequest) {
       return applySessionCookie(res, nextSession);
     }
 
-    if (action === "sync_pollar_wallet") {
-      const resolvedRole =
-        role === "merchant" || role === "rider" || role === "buyer"
-          ? role
-          : undefined;
-      const result = await db.syncPollarWallet(session, {
-        userId: userId ? String(userId) : undefined,
-        role: resolvedRole,
-        pollarUserId: resolvedPollarUserId,
-        stellarAddress: resolvedStellarAddress,
-      });
-
-      if (!result.ok) {
-        return applyNoStoreHeaders(
-          NextResponse.json({ error: result.error }, { status: 400 })
-        );
-      }
-
-      const state = await db.getSessionUsers(session);
-      return applyNoStoreHeaders(
-        NextResponse.json({
-          buyer: state.buyer,
-          merchant: state.merchant,
-          rider: state.rider,
-          activeBuyerType: state.activeBuyerType,
-        })
-      );
-    }
-
     return applyNoStoreHeaders(
-      NextResponse.json({ error: "Acción no válida." }, { status: 400 })
+      NextResponse.json({ error: "Acción no reconocida." }, { status: 400 })
     );
   } catch (err) {
-    console.error(
-      "[EcoBanco Users API][POST]",
-      err instanceof Error ? err.message : "unknown_error"
-    );
     return applyNoStoreHeaders(
-      NextResponse.json(
-        { error: "Error procesando la solicitud." },
-        { status: 500 }
-      )
+      NextResponse.json({ error: sanitizeUserError(err) }, { status: 500 })
     );
   }
 }

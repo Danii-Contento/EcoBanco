@@ -1,19 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MapPin, Search, User as UserIcon, X } from "lucide-react";
-import { usePollar } from "@pollar/react";
-import {
-  ensurePollarWalletAndSync,
-  payWithPollarWallet,
-  PollarSyncResult,
-} from "@/app/lib/pollarWallet";
 import {
   COMMUNITY_COPY,
   formatBs,
   formatMotes,
-  getRechargeStatusMessage,
   sanitizeUserError,
 } from "@/app/lib/friendlyCopy";
 import {
@@ -26,16 +19,14 @@ import {
 } from "@/app/lib/marketplaceFilters";
 import {
   BankQrRechargeModal,
-  RampCreditedEvent,
-  RampPendingEvent,
+  QrCreditedEvent,
 } from "@/app/components/BankQrRechargeModal";
-import {
-  PollarProfileSnapshot,
-  PollarWalletSection,
-} from "@/app/components/PollarWalletSection";
 import { QuickNeighborAuthModal } from "@/app/components/QuickNeighborAuthForm";
 import { MarketplaceProductCard } from "@/app/components/MarketplaceProductCard";
-import { QuickOrderModal } from "@/app/components/QuickOrderModal";
+import {
+  OrderConfirmOptions,
+  QuickOrderModal,
+} from "@/app/components/QuickOrderModal";
 import { OrderConfirmationCard } from "@/app/components/OrderConfirmationCard";
 import {
   Delivery,
@@ -44,31 +35,25 @@ import {
   User,
 } from "@/app/types/ecobanco";
 
-export default function MarketplacePage() {
-  const {
-    getClient: getPollarClient,
-    isAuthenticated: isPollarAuthenticated,
-  } = usePollar();
-  const [pollarDraft, setPollarDraft] = useState<{
-    pollarUserId?: string | null;
-    stellarAddress?: string | null;
-  }>({});
-  const pollarLookupKeyRef = useRef<string>("");
+const DEFAULT_ORDER_OPTIONS: OrderConfirmOptions = {
+  fulfillmentMode: "pickup",
+  deliveryZoneTier: "pickup",
+  useMotesCopay: false,
+};
 
+export default function MarketplacePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [buyer, setBuyer] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Buscador y filtros rápidos de un toque
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedCategory, setSelectedCategory] =
     useState<MarketplaceCategoryKey>("all");
   const [selectedZone, setSelectedZone] = useState<string>("all");
 
-  // Modal de acceso rápido opcional desde barra superior
   const [quickAuthOpen, setQuickAuthOpen] = useState<boolean>(false);
 
-  // Flujo directo de compra en máximo 2 pasos
+  // Flujo directo de compra
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [orderQuantity, setOrderQuantity] = useState<number>(1);
   const [specialNotesInput, setSpecialNotesInput] = useState<string>("");
@@ -86,112 +71,41 @@ export default function MarketplacePage() {
   const [lastDelivery, setLastDelivery] = useState<Delivery | null>(null);
   const [lastSellerPhone, setLastSellerPhone] = useState<string | null>(null);
 
-  // Pago directo por QR bancario exacto y PIN autorizado del pedido
+  // Pago directo por QR bancario exacto y opciones elegidas
   const [qrCheckoutOpen, setQrCheckoutOpen] = useState<boolean>(false);
-  const [qrPendingNotice, setQrPendingNotice] = useState<string | null>(null);
+  const [qrExactAmountBs, setQrExactAmountBs] = useState<number>(0);
   const [pendingBuyerPin, setPendingBuyerPin] = useState<string>("");
+  const [pendingOrderOptions, setPendingOrderOptions] =
+    useState<OrderConfirmOptions>(DEFAULT_ORDER_OPTIONS);
 
   useEffect(() => {
     async function fetchMarketplaceData() {
       try {
         setIsLoading(true);
         const [prodRes, userRes] = await Promise.all([
-          fetch("/api/products"),
-          fetch("/api/users"),
+          fetch("/api/products", { cache: "no-store" }),
+          fetch("/api/users", { cache: "no-store" }),
         ]);
-        const prodData = prodRes.ok ? await prodRes.json() : {};
-        const userData = userRes.ok ? await userRes.json() : {};
 
-        setProducts(prodData.products || []);
-        setBuyer(userData.buyer || null);
-      } catch {
-        setPurchaseError(COMMUNITY_COPY.defaultError);
+        if (prodRes.ok) {
+          const prodData = await prodRes.json();
+          setProducts(prodData.products || []);
+        }
+        if (userRes.ok) {
+          const userData = await userRes.json();
+          if (userData.buyer) {
+            setBuyer(userData.buyer);
+          }
+        }
+      } catch (err) {
+        console.error(err);
       } finally {
         setIsLoading(false);
       }
     }
-    void fetchMarketplaceData();
+
+    fetchMarketplaceData();
   }, []);
-
-  const handleBuyerPollarSynced = useCallback((result: PollarSyncResult) => {
-    if (!result.synced) return;
-    setPollarDraft({
-      pollarUserId: result.pollarUserId ?? null,
-      stellarAddress: result.stellarAddress ?? null,
-    });
-    setBuyer((prev) =>
-      prev
-        ? {
-            ...prev,
-            pollar_user_id: result.pollarUserId ?? prev.pollar_user_id,
-            stellar_address: result.stellarAddress ?? prev.stellar_address,
-          }
-        : prev
-    );
-  }, []);
-
-  const syncActivePollarWallet = useCallback(
-    async (user: User | null | undefined) => {
-      if (!user?.isLoggedIn) return;
-      const result = await ensurePollarWalletAndSync(getPollarClient(), {
-        userId: user.id,
-        role: "buyer",
-      });
-      if (result.synced) {
-        handleBuyerPollarSynced(result);
-      }
-    },
-    [getPollarClient, handleBuyerPollarSynced]
-  );
-
-  const handleCheckoutPollarProfile = useCallback(
-    async (profile: PollarProfileSnapshot) => {
-      setPollarDraft({
-        pollarUserId: profile.pollarUserId ?? null,
-        stellarAddress: profile.stellarAddress ?? null,
-      });
-
-      if (buyer?.isLoggedIn) return;
-
-      const lookupKey = `${profile.pollarUserId || ""}|${
-        profile.stellarAddress || ""
-      }|${profile.email || ""}`;
-      if (
-        !lookupKey.replace(/\|/g, "") ||
-        pollarLookupKeyRef.current === lookupKey
-      ) {
-        return;
-      }
-      pollarLookupKeyRef.current = lookupKey;
-
-      try {
-        const res = await fetch("/api/users", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "pollar_login",
-            role: "buyer",
-            pollar_user_id: profile.pollarUserId,
-            stellar_address: profile.stellarAddress,
-            email: profile.email,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok && data.matched && data.buyer?.isLoggedIn) {
-          setBuyer(data.buyer as User);
-        }
-      } catch {
-        // Silencioso: el visitante explora libremente sin bloqueo
-      }
-    },
-    [buyer?.isLoggedIn]
-  );
-
-  useEffect(() => {
-    if (!isPollarAuthenticated) {
-      pollarLookupKeyRef.current = "";
-    }
-  }, [isPollarAuthenticated]);
 
   const openProducts = useMemo(
     () => products.filter((p) => p.active && p.sellerIsOpen !== false),
@@ -220,7 +134,8 @@ export default function MarketplacePage() {
 
   const filteredProducts = useMemo(() => {
     const q = normalizeFilterText(searchQuery);
-    const zoneKey = selectedZone === "all" ? "" : normalizeFilterText(selectedZone);
+    const zoneKey =
+      selectedZone === "all" ? "" : normalizeFilterText(selectedZone);
 
     return openProducts.filter((p) => {
       if (
@@ -259,22 +174,21 @@ export default function MarketplacePage() {
     buyer?.isProsumer || buyer?.motesEnabled || Number(buyer?.motes ?? 0) > 0
   );
 
-  const orderTotalBs = pendingProduct
+  const orderTotalFallbackBs = pendingProduct
     ? Math.max(1, Math.round(Number(pendingProduct.priceMotes) * orderQuantity))
     : 0;
 
   const handleOpenOrderModal = (product: Product) => {
     setPurchaseError(null);
     setOrderError(null);
-    setQrPendingNotice(null);
     setOrderQuantity(1);
     setSpecialNotesInput("");
+    setPendingOrderOptions(DEFAULT_ORDER_OPTIONS);
     setPendingProduct(product);
   };
 
   const handleBuyerUpdated = (updatedBuyer: User) => {
     setBuyer(updatedBuyer);
-    void syncActivePollarWallet(updatedBuyer);
   };
 
   const executeProtectedPurchase = async (
@@ -282,7 +196,8 @@ export default function MarketplacePage() {
     quantity: number,
     specialNotes: string,
     paymentMethod?: "fiat" | "motes",
-    buyerPin?: string
+    buyerPin?: string,
+    options?: OrderConfirmOptions
   ) => {
     try {
       setIsProcessing(true);
@@ -290,34 +205,8 @@ export default function MarketplacePage() {
       setPurchaseError(null);
       setOrderError(null);
 
-      let pollarPaymentTxHash: string | undefined;
-      if (isPollarAuthenticated) {
-        try {
-          const cfgRes = await fetch("/api/escrow", { cache: "no-store" });
-          if (cfgRes.ok) {
-            const cfgData = (await cfgRes.json()) as {
-              operationalAccount?: string | null;
-            };
-            if (cfgData.operationalAccount) {
-              const totalOrderBs =
-                Math.round(Number(product.priceMotes) * quantity * 100) / 100;
-              const pollarPay = await payWithPollarWallet(getPollarClient(), {
-                destination: cfgData.operationalAccount,
-                amountUsdc: totalOrderBs,
-                memo: "ECOBANCO PEDIDO",
-                waitForBalanceMs: paymentMethod === "fiat" ? 4500 : 0,
-              });
-              if (pollarPay.paid && pollarPay.txHash) {
-                pollarPaymentTxHash = pollarPay.txHash;
-              }
-            }
-          }
-        } catch {
-          // Pago silencioso con Pollar: jamás bloquea el pedido comunitario
-        }
-      }
-
       const resolvedPin = (buyerPin || pendingBuyerPin || "").trim();
+      const resolvedOptions = options || pendingOrderOptions;
 
       const res = await fetch("/api/escrow", {
         method: "POST",
@@ -329,7 +218,9 @@ export default function MarketplacePage() {
           quantity,
           specialNotes: specialNotes.trim() || undefined,
           buyerPin: resolvedPin || undefined,
-          ...(pollarPaymentTxHash ? { pollarPaymentTxHash } : {}),
+          fulfillmentMode: resolvedOptions.fulfillmentMode,
+          deliveryZoneTier: resolvedOptions.deliveryZoneTier,
+          useMotesCopay: resolvedOptions.useMotesCopay,
         }),
       });
       const data = await res.json();
@@ -348,15 +239,12 @@ export default function MarketplacePage() {
       setPendingProduct(null);
       setPendingBuyerPin("");
       setQrCheckoutOpen(false);
-      setQrPendingNotice(null);
 
       if (typeof window !== "undefined") {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
 
-      void syncActivePollarWallet(data.buyer);
-
-      const prodRes = await fetch("/api/products");
+      const prodRes = await fetch("/api/products", { cache: "no-store" });
       if (prodRes.ok) {
         const prodData = await prodRes.json();
         setProducts(prodData.products || []);
@@ -370,7 +258,7 @@ export default function MarketplacePage() {
     }
   };
 
-  const handleOrderQrPaid = async (event: RampCreditedEvent) => {
+  const handleOrderQrPaid = async (event: QrCreditedEvent) => {
     if (event.buyer) {
       setBuyer(event.buyer);
     }
@@ -381,7 +269,8 @@ export default function MarketplacePage() {
         orderQuantity,
         specialNotesInput,
         "fiat",
-        pendingBuyerPin
+        pendingBuyerPin,
+        pendingOrderOptions
       );
     }
   };
@@ -395,7 +284,7 @@ export default function MarketplacePage() {
   return (
     <div className="min-h-screen eco-page font-sans pb-20">
       <main className="max-w-md sm:max-w-2xl mx-auto px-4 pt-5 space-y-5">
-        {/* Barra superior táctil: libre acceso + acceso rápido opcional */}
+        {/* Barra superior táctil */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/"
@@ -443,7 +332,7 @@ export default function MarketplacePage() {
           </div>
         </div>
 
-        {/* Cabecera Ajayu + Buscador + Filtros de un toque */}
+        {/* Cabecera Ajayu + Buscador + Filtros */}
         <header className="space-y-3.5">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -455,14 +344,14 @@ export default function MarketplacePage() {
               </span>
             </div>
             <p className="text-sm sm:text-base text-ink-muted dark:text-arena/85 font-medium leading-relaxed">
-              Explora libremente y pide en 2 toques ·{" "}
+              Retiro en puesto <strong>Pick-up Bs 0</strong> o envío opcional ·{" "}
               <strong className="text-primary dark:text-[#69D86E]">
                 {COMMUNITY_COPY.zeroCommission}
               </strong>
             </p>
           </div>
 
-          {/* Buscador grande para el pulgar */}
+          {/* Buscador */}
           <div className="flex items-center rounded-2xl bg-surface dark:bg-[#0D1714] border-2 border-earth-border dark:border-oro/45 focus-within:border-primary dark:focus-within:border-brillo px-3.5 shadow-warm-card dark:shadow-none transition-colors">
             <Search
               className="w-5 h-5 text-ink-muted dark:text-brillo shrink-0 mr-2.5"
@@ -487,7 +376,7 @@ export default function MarketplacePage() {
             )}
           </div>
 
-          {/* Filtros rápidos de un toque por categoría */}
+          {/* Filtros por categoría */}
           <div
             role="group"
             aria-label="Filtrar por categoría"
@@ -525,7 +414,7 @@ export default function MarketplacePage() {
             })}
           </div>
 
-          {/* Filtros rápidos de un toque por zona / barrio */}
+          {/* Filtros por zona */}
           {availableZones.length > 0 && (
             <div
               role="group"
@@ -570,7 +459,6 @@ export default function MarketplacePage() {
           )}
         </header>
 
-        {/* Mensaje de error general */}
         {purchaseError && (
           <div className="rounded-2xl eco-alert-error p-4 text-sm font-bold flex items-center justify-between gap-3">
             <span>⚠️ {purchaseError}</span>
@@ -585,7 +473,6 @@ export default function MarketplacePage() {
           </div>
         )}
 
-        {/* Tarjeta de pedido confirmado con #ECO-XXXX + PIN + Avisar por WhatsApp */}
         {lastReceipt && (
           <OrderConfirmationCard
             receipt={lastReceipt}
@@ -650,57 +537,44 @@ export default function MarketplacePage() {
         )}
       </main>
 
-      {/* Sincronización silenciosa en segundo plano */}
-      <PollarWalletSection
-        role="buyer"
-        userId={buyer?.isLoggedIn ? buyer.id : undefined}
-        savedStellarAddress={buyer?.stellar_address}
-        savedPollarUserId={buyer?.pollar_user_id}
-        mode="auth-entry"
-        compact
-        onSynced={handleBuyerPollarSynced}
-        onPollarProfileLoaded={handleCheckoutPollarProfile}
-      />
-
-      {/* Acceso ultrarrápido opcional desde barra superior */}
       <QuickNeighborAuthModal
         open={quickAuthOpen}
         initialName={buyer?.name || ""}
         initialPhone={buyer?.phone || ""}
-        pollarDraft={pollarDraft}
         onClose={() => setQuickAuthOpen(false)}
         onAuthenticated={handleBuyerUpdated}
       />
 
-      {/* Flujo directo de compra en máximo 2 pasos */}
       <QuickOrderModal
         product={pendingProduct}
         buyer={buyer}
         quantity={orderQuantity}
         specialNotes={specialNotesInput}
-        pollarDraft={pollarDraft}
         isProcessing={isProcessing}
         processingLabel={processingLabel}
         externalError={orderError}
-        qrPendingNotice={qrPendingNotice}
         hiddenForQr={qrCheckoutOpen}
         onQuantityChange={setOrderQuantity}
         onSpecialNotesChange={setSpecialNotesInput}
         onBuyerUpdated={handleBuyerUpdated}
-        onPayWithBalance={(method, buyerPin) => {
+        onPayWithBalance={(method, buyerPin, options) => {
           setPendingBuyerPin(buyerPin);
+          setPendingOrderOptions(options);
           if (pendingProduct) {
             void executeProtectedPurchase(
               pendingProduct,
               orderQuantity,
               specialNotesInput,
               method,
-              buyerPin
+              buyerPin,
+              options
             );
           }
         }}
-        onPayWithBankQr={(buyerPin) => {
+        onPayWithBankQr={(buyerPin, totalExactBs, options) => {
           setPendingBuyerPin(buyerPin);
+          setPendingOrderOptions(options);
+          setQrExactAmountBs(totalExactBs);
           setOrderError(null);
           setQrCheckoutOpen(true);
         }}
@@ -710,25 +584,22 @@ export default function MarketplacePage() {
         }}
       />
 
-      {/* QR bancario directo por el monto exacto del pedido */}
       <BankQrRechargeModal
         open={Boolean(qrCheckoutOpen && pendingProduct)}
         role="buyer"
-        userId={buyer?.id}
         purpose="fiat_topup"
-        amountBs={Math.max(1, orderTotalBs)}
+        amountBs={Math.max(1, qrExactAmountBs || orderTotalFallbackBs)}
         subtitle={
           pendingProduct
-            ? `Paga el monto exacto (${formatBs(orderTotalBs)}) por ${
-                orderQuantity > 1 ? `${orderQuantity}x ` : ""
-              }${pendingProduct.name}. Sin suscripción ni comisiones.`
-            : "Paga el monto exacto de tu pedido con el QR de tu banco."
+            ? `Paga el monto exacto (${formatBs(
+                Math.max(1, qrExactAmountBs || orderTotalFallbackBs)
+              )}) por ${orderQuantity > 1 ? `${orderQuantity}x ` : ""}${
+                pendingProduct.name
+              }.`
+            : "Paga el monto exacto de tu pedido con QR Simple."
         }
-        onRampCredited={(event) => void handleOrderQrPaid(event)}
-        onRampPending={(pending: RampPendingEvent) => {
-          setQrPendingNotice(getRechargeStatusMessage(pending.state));
-        }}
-        onRampError={(errMsg) => {
+        onQrCredited={(event) => void handleOrderQrPaid(event)}
+        onQrError={(errMsg) => {
           setOrderError(sanitizeUserError(errMsg));
         }}
         onClose={() => setQrCheckoutOpen(false)}

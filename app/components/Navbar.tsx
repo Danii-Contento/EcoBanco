@@ -13,17 +13,15 @@ export default function Navbar() {
 
   const navItems = [
     { href: "/", matchPath: "/", label: "Inicio" },
-    { href: "/marketplace", matchPath: "/marketplace", label: "Comprar" },
+    { href: "/marketplace", matchPath: "/marketplace", label: "Mercado" },
     {
       href: pathname === "/" ? "/panel-caserita?login=1" : "/panel-caserita",
       matchPath: "/panel-caserita",
-      label: "Vender",
+      label: "Mi Puesto",
     },
-    {
-      href: pathname === "/" ? "/panel-rider?login=1" : "/panel-rider",
-      matchPath: "/panel-rider",
-      label: "Repartir",
-    },
+    { href: "/valoracion", matchPath: "/valoracion", label: "Valoración" },
+    { href: "/impacto", matchPath: "/impacto", label: "Impacto ASG" },
+    { href: "/demo", matchPath: "/demo", label: "Demo" },
   ];
 
   return (
@@ -54,8 +52,8 @@ export default function Navbar() {
             <span className="font-brand text-xl sm:text-2xl text-primary dark:text-brillo tracking-tight block">
               EcoBanco
             </span>
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.3em] text-ink-muted dark:text-arena/80 block mt-0.5">
-              BOLIVIA
+            <span className="text-[10px] font-extrabold uppercase tracking-[0.28em] text-ink-muted dark:text-arena/80 block mt-0.5">
+              BOLIVIA · WEB2
             </span>
           </div>
         </Link>
@@ -90,14 +88,14 @@ export default function Navbar() {
         </button>
 
         {/* Links de navegación táctiles */}
-        <div className="order-3 md:order-2 w-full md:w-auto flex items-center gap-1.5 sm:gap-2 overflow-x-auto">
+        <div className="order-3 md:order-2 w-full md:w-auto flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
           {navItems.map((item) => {
             const isActive = pathname === item.matchPath;
             return (
               <Link
                 key={item.matchPath}
                 href={item.href}
-                className={`inline-flex items-center justify-center px-3.5 sm:px-4 min-h-[48px] rounded-2xl text-sm sm:text-base font-bold whitespace-nowrap transition-all ${
+                className={`inline-flex items-center justify-center px-3 sm:px-3.5 min-h-[44px] rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
                   isActive
                     ? "bg-primary text-white dark:bg-gradient-to-r dark:from-oro dark:to-brillo dark:text-bosque shadow-sm"
                     : "text-ink-muted hover:text-ink hover:bg-surface-soft dark:text-arena/80 dark:hover:text-arena dark:hover:bg-bosque/60"

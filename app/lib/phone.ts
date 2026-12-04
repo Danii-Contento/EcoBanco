@@ -97,6 +97,9 @@ export interface WhatsAppOrderUrlParams {
   productName: string;
   quantity?: number;
   totalBs: number;
+  fulfillmentMode?: "pickup" | "external_delivery";
+  deliveryFeeBs?: number;
+  motesUsed?: number;
   sellerName: string;
   sellerPhone?: string | null;
   buyerName?: string;
@@ -114,20 +117,28 @@ export function buildWhatsAppOrderUrl(
 ): string {
   const qty = Math.max(1, Math.round(Number(params.quantity ?? 1)));
   const roundedBs = Math.max(0, Math.round(Number(params.totalBs ?? 0)));
+  const feeBs = Math.max(0, Math.round(Number(params.deliveryFeeBs ?? 0)));
+  const motesUsed = Math.max(0, Math.round(Number(params.motesUsed ?? 0)));
   const formattedBuyerPhone = params.buyerPhone
     ? formatBolivianPhoneDisplay(params.buyerPhone)
     : "";
+
+  const modeLabel =
+    params.fulfillmentMode === "external_delivery" || feeBs > 0
+      ? `Envío independiente (${feeBs} Bs)`
+      : "Retiro en puesto (Pick-up 0 Bs)";
 
   const lines = [
     "¡Hola! Hice mi pedido en EcoBanco Bolivia 🌱",
     `Código: ${params.orderCode}`,
     `Pedido: ${qty > 1 ? `${qty}x ` : ""}${params.productName}`,
     `Caserita: ${params.sellerName}`,
-    `Total: ${roundedBs} Bs (${roundedBs} MOTES) · Pago Protegido`,
+    `Modalidad: ${modeLabel}`,
+    `Total pagado: ${roundedBs} Bs${motesUsed > 0 ? ` + ${motesUsed} MOTES` : ""} · Pago Protegido Web2`,
   ];
 
   if (params.deliveryAddress?.trim()) {
-    lines.push(`Entrega: ${params.deliveryAddress.trim()}`);
+    lines.push(`Referencia: ${params.deliveryAddress.trim()}`);
   }
   if (params.buyerName?.trim()) {
     lines.push(

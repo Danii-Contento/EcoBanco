@@ -81,10 +81,6 @@ export async function POST(request: NextRequest) {
       ci_photo_url,
       deliveryId,
       pin,
-      pollar_user_id,
-      pollarUserId,
-      stellar_address,
-      stellarAddress,
     } = body;
 
     if (action === "rider_login") {
@@ -136,18 +132,6 @@ export async function POST(request: NextRequest) {
         password: String(password || pin || ""),
         selfieUrl: String(selfieUrl || ""),
         ciPhotoUrl: resolvedCiPhoto,
-        pollarUserId:
-          pollar_user_id !== undefined
-            ? String(pollar_user_id || "")
-            : pollarUserId !== undefined
-            ? String(pollarUserId || "")
-            : undefined,
-        stellarAddress:
-          stellar_address !== undefined
-            ? String(stellar_address || "")
-            : stellarAddress !== undefined
-            ? String(stellarAddress || "")
-            : undefined,
       });
 
       if (!result.ok || !result.rider) {
@@ -164,7 +148,7 @@ export async function POST(request: NextRequest) {
       const state = await db.getDeliveriesState(nextSession);
       const res = NextResponse.json({
         message:
-          "¡Ficha de Confianza verificada! Tu credencial oficial de repartidor ya está activa.",
+          "¡Ficha de Confianza verificada! Tu credencial oficial de repartidor independiente ya está activa.",
         rider: result.rider,
         deliveries: state.deliveries,
         orders: state.orders,
@@ -180,6 +164,48 @@ export async function POST(request: NextRequest) {
         orders: [],
       });
       return applySessionCookie(res, createEmptySession());
+    }
+
+    if (action === "merchant_confirm_pickup") {
+      if (!session.merchantId) {
+        return applyNoStoreHeaders(
+          NextResponse.json(
+            {
+              error:
+                "Debes iniciar sesión como caserita para confirmar el retiro en puesto.",
+            },
+            { status: session.buyerId || session.riderId ? 403 : 401 }
+          )
+        );
+      }
+
+      const result = await db.confirmPickupByMerchant(
+        session,
+        String(deliveryId || ""),
+        String(pin || "")
+      );
+      if (!result.ok) {
+        return applyNoStoreHeaders(
+          NextResponse.json(
+            { error: sanitizeUserError(result.error) },
+            { status: result.forbidden ? 403 : 400 }
+          )
+        );
+      }
+
+      const state = await db.getDeliveriesState(session);
+      const userState = await db.getSessionUsers(session);
+      return applyNoStoreHeaders(
+        NextResponse.json({
+          message:
+            "¡Retiro en puesto confirmado! El 100% pasó a tu libreta y el vecino recibió su Cashback Solidario en MOTES.",
+          delivery: result.delivery,
+          order: result.order,
+          merchant: userState.merchant,
+          deliveries: state.deliveries,
+          orders: state.orders,
+        })
+      );
     }
 
     if (action === "accept_delivery") {
@@ -214,7 +240,7 @@ export async function POST(request: NextRequest) {
       return applyNoStoreHeaders(
         NextResponse.json({
           message:
-            "Pedido asignado. Dirígete al puesto de la caserita y pídele el código de 4 números.",
+            "Pedido asignado. Pasa por el puesto de la caserita y pídele el código de 4 números.",
           delivery: result.delivery,
           rider: state.rider,
           deliveries: state.deliveries,
@@ -296,21 +322,11 @@ export async function POST(request: NextRequest) {
       }
 
       const state = await db.getDeliveriesState(session);
-      console.info("[EcoBanco Escrow Audit][RIDER_RELEASE_OK]", {
-        orderId: result.order?.id ?? result.delivery?.order_id ?? null,
-        deliveryId: result.delivery?.id ?? deliveryId ?? null,
-        contractId:
-          result.order?.contract_id ?? result.delivery?.contract_id ?? null,
-        releaseTxHash:
-          result.order?.release_tx_hash ??
-          result.delivery?.release_tx_hash ??
-          null,
-      });
 
       return applyNoStoreHeaders(
         NextResponse.json({
           message:
-            "¡Entrega confirmada! El pago pasó a la caserita y tu ganancia ya está en tu libreta.",
+            "¡Entrega confirmada! El 100% del producto pasó a la caserita, tu tarifa completa está acreditada y el vecino recibió Cashback MOTES.",
           delivery: result.delivery,
           order: result.order,
           rider: state.rider,

@@ -21,9 +21,6 @@ interface BolivianPhoneFieldProps {
   helperText?: string;
 }
 
-/**
- * Campo táctil para ingresar un celular boliviano de 8 dígitos con prefijo `+591` fijo.
- */
 export function BolivianPhoneField({
   id = "neighbor-whatsapp-input",
   label = "Número de celular (WhatsApp, 8 dígitos)",
@@ -89,24 +86,16 @@ interface QuickNeighborAuthFormProps {
   title?: string;
   subtitle?: string;
   submitLabel?: string;
-  pollarDraft?: {
-    pollarUserId?: string | null;
-    stellarAddress?: string | null;
-  };
   onAuthenticated: (buyer: User) => void;
   onCancel?: () => void;
 }
 
-/**
- * Acceso rápido y protegido para vecinos: Nombre o apodo, WhatsApp (8 dígitos) y PIN de 4 números.
- */
 export function QuickNeighborAuthForm({
   initialName = "",
   initialPhone = "",
   title = "Entra en 10 segundos",
-  subtitle = "Ingresa tu nombre, tu WhatsApp de 8 dígitos y un PIN personal de 4 números para proteger tu saldo.",
+  subtitle = "Ingresa tu nombre, tu WhatsApp de 8 dígitos y un PIN personal de 4 números para proteger tu libreta.",
   submitLabel = "Continuar ahora →",
-  pollarDraft,
   onAuthenticated,
   onCancel,
 }: QuickNeighborAuthFormProps) {
@@ -150,8 +139,6 @@ export function QuickNeighborAuthForm({
           name: cleanName,
           phone: normalizedPhone,
           pin: cleanPin,
-          pollar_user_id: pollarDraft?.pollarUserId || undefined,
-          stellar_address: pollarDraft?.stellarAddress || undefined,
         }),
       });
       const data = await res.json();
@@ -210,7 +197,7 @@ export function QuickNeighborAuthForm({
             required
             value={nameInput}
             onChange={(e) => setNameInput(e.target.value)}
-            placeholder="Ej. Doña Rosa o Carlitos"
+            placeholder="Ej. Mateo Quispe"
             className="flex-1 min-w-0 min-h-[52px] bg-transparent text-base sm:text-lg font-semibold text-ink dark:text-arena placeholder:text-ink-muted/60 focus:outline-none"
           />
         </div>
@@ -249,8 +236,8 @@ export function QuickNeighborAuthForm({
           />
         </div>
         <p className="text-xs font-semibold text-ink-muted dark:text-arena/75">
-          Si es tu primera vez, elige 4 números para proteger tu saldo. Si ya
-          tienes cuenta, escribe tu PIN.
+          Si es tu primera vez, elige 4 números. Cuenta demo: WhatsApp{" "}
+          <strong>60000001</strong> · PIN <strong>1234</strong>.
         </p>
       </div>
 
@@ -282,22 +269,14 @@ interface QuickNeighborAuthModalProps {
   open: boolean;
   initialName?: string;
   initialPhone?: string;
-  pollarDraft?: {
-    pollarUserId?: string | null;
-    stellarAddress?: string | null;
-  };
   onClose: () => void;
   onAuthenticated: (buyer: User) => void;
 }
 
-/**
- * Modal de acceso ultrarrápido desde el marketplace o al querer ver la libreta.
- */
 export function QuickNeighborAuthModal({
   open,
   initialName,
   initialPhone,
-  pollarDraft,
   onClose,
   onAuthenticated,
 }: QuickNeighborAuthModalProps) {
@@ -323,7 +302,6 @@ export function QuickNeighborAuthModal({
         <QuickNeighborAuthForm
           initialName={initialName}
           initialPhone={initialPhone}
-          pollarDraft={pollarDraft}
           onAuthenticated={(buyer) => {
             onAuthenticated(buyer);
             onClose();

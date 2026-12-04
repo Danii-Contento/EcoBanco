@@ -2,16 +2,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { usePollar } from "@pollar/react";
-import {
-  ensurePollarWalletAndSync,
-  PollarSyncResult,
-} from "@/app/lib/pollarWallet";
 import { compressImageToWebP } from "@/app/lib/imageCompressor";
 import {
   COMMUNITY_COPY,
   formatBs,
-  formatMotes,
   normalizeDeliveryStatusKey,
   sanitizeUserError,
   translateBackendMessage,
@@ -22,7 +16,7 @@ import {
   purgeClientSessionStorage,
   useDisconnectOnPageUnload,
 } from "@/app/lib/useDisconnectOnReload";
-import { PollarWalletSection } from "@/app/components/PollarWalletSection";
+import { CommunityLedgerCard } from "@/app/components/CommunityLedgerCard";
 import { ThemeToggleSetting } from "@/app/components/ThemeToggleSetting";
 import { RiderAvailableList } from "@/app/components/rider/RiderAvailableList";
 import { RiderActiveDeliveries } from "@/app/components/rider/RiderActiveDeliveries";
@@ -43,7 +37,6 @@ function normalizeStatus(status?: string) {
 
 export default function PanelRiderPage() {
   const router = useRouter();
-  const { getClient: getPollarClient, logout: pollarLogout } = usePollar();
 
   const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
   const [authTab, setAuthTab] = useState<"login" | "register">("login");
@@ -55,8 +48,6 @@ export default function PanelRiderPage() {
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const disconnectPromiseRef = useRef<Promise<void> | null>(null);
   const hasInitializedRef = useRef<boolean>(false);
-  const pollarLogoutRef = useRef(pollarLogout);
-  pollarLogoutRef.current = pollarLogout;
 
   // Campos de ingreso (Login Repartidor)
   const [loginIdentifier, setLoginIdentifier] = useState<string>("");
@@ -163,10 +154,7 @@ export default function PanelRiderPage() {
         if (active) {
           resetToLoginState();
         }
-        const disconnectTask = disconnectProfileSession(
-          "rider_logout",
-          pollarLogoutRef.current
-        );
+        const disconnectTask = disconnectProfileSession("rider_logout");
         disconnectPromiseRef.current = disconnectTask;
         await disconnectTask;
         if (disconnectPromiseRef.current === disconnectTask) {
@@ -205,33 +193,6 @@ export default function PanelRiderPage() {
     authStatus === "authenticated" && rider?.isLoggedIn && rider?.riderVerified
   );
   useDisconnectOnPageUnload(isRiderVerified, "rider_logout");
-
-  const handleRiderPollarSynced = useCallback((result: PollarSyncResult) => {
-    if (!result.synced) return;
-    setRider((prev) =>
-      prev
-        ? {
-            ...prev,
-            pollar_user_id: result.pollarUserId ?? prev.pollar_user_id,
-            stellar_address: result.stellarAddress ?? prev.stellar_address,
-          }
-        : prev
-    );
-  }, []);
-
-  const syncRiderPollarInBackground = useCallback(
-    async (targetRider: Rider | null) => {
-      if (!targetRider?.isLoggedIn || !targetRider.riderVerified) return;
-      const result = await ensurePollarWalletAndSync(getPollarClient(), {
-        userId: targetRider.id,
-        role: "rider",
-      });
-      if (result.synced) {
-        handleRiderPollarSynced(result);
-      }
-    },
-    [getPollarClient, handleRiderPollarSynced]
-  );
 
   const handleVerificationPhotoUpload = async (
     file: File,
@@ -339,7 +300,6 @@ export default function PanelRiderPage() {
       setFeedbackMsg(null);
       setFeedbackError(null);
       setActiveTab("disponibles");
-      void syncRiderPollarInBackground(loggedRider);
     } catch (err) {
       setAuthError(sanitizeUserError(err));
     } finally {
@@ -407,7 +367,6 @@ export default function PanelRiderPage() {
       setOrders(data.orders || []);
       setPinInput("");
       setAuthStatus("authenticated");
-      void syncRiderPollarInBackground(data.rider);
       setFeedbackMsg(
         "¡Credencial oficial activada! Ya puedes tomar pedidos del barrio."
       );
@@ -421,8 +380,7 @@ export default function PanelRiderPage() {
 
   const handleRiderLogout = async (redirectHome = false) => {
     await disconnectProfileSession(
-      redirectHome ? "logout_all" : "rider_logout",
-      pollarLogout
+      redirectHome ? "logout_all" : "rider_logout"
     );
     resetToLoginState();
     setFeedbackMsg(null);
@@ -630,7 +588,7 @@ export default function PanelRiderPage() {
     [completedDeliveries]
   );
 
-  const totalEarnedBs = Math.round(rider?.motesEarned ?? 0);
+  const totalEarnedBs = Math.round(rider?.fiatBs ?? 0);
 
   // GUARDIA 1: Verificación de sesión (nunca muestra el dashboard ni datos previos)
   if (authStatus === "checking") {
@@ -673,7 +631,7 @@ export default function PanelRiderPage() {
                 </div>
               </div>
               <span className="inline-block px-3 py-1 rounded-full eco-card-gold text-xs font-extrabold uppercase tracking-wider eco-text-gold">
-                Repartidor de Barrio
+                Capa 2 · Red Independiente Externa (Opcional)
               </span>
               <h1 className="font-brand text-2xl sm:text-3xl eco-text">
                 {authTab === "login"
@@ -682,8 +640,8 @@ export default function PanelRiderPage() {
               </h1>
               <p className="text-base eco-text-muted leading-relaxed">
                 {authTab === "login"
-                  ? "Ingresa con tu WhatsApp o tu credencial oficial ECO-R-XXXX para ver entregas disponibles."
-                  : "Registra tus datos para recibir tu credencial oficial ECO-R-XXXX y empezar a repartir en tu zona."}
+                  ? "Prestación autónoma sin relación laboral ni dependencia económica. Ingresa con tu WhatsApp o tu credencial ECO-R-XXXX."
+                  : "Registra tus datos para recibir tu credencial oficial ECO-R-XXXX y cobrar el 100% de cada envío por tramos (10 / 13 / 18 Bs)."}
               </p>
             </div>
 
@@ -1091,13 +1049,13 @@ export default function PanelRiderPage() {
 
             <div className="text-right shrink-0">
               <span className="text-xs font-bold uppercase eco-text-muted block">
-                Ganado
+                Ganado (100% tarifa)
               </span>
               <span className="font-brand text-2xl eco-text-gold block">
                 {formatBs(totalEarnedBs)}
               </span>
               <span className="text-xs font-extrabold eco-text-green">
-                {formatMotes(totalEarnedBs)}
+                Red Independiente Externa
               </span>
             </div>
           </div>
@@ -1125,18 +1083,13 @@ export default function PanelRiderPage() {
           )}
 
           {rider?.isLoggedIn && (
-            <PollarWalletSection
+            <CommunityLedgerCard
               role="rider"
-              userId={rider.id}
-              savedStellarAddress={rider.stellar_address}
-              savedPollarUserId={rider.pollar_user_id}
-              mode="profile-badge"
               compact
               balanceBs={totalEarnedBs}
-              balanceMotes={totalEarnedBs}
+              balanceMotes={rider.motesEarned ?? 0}
               movementsCount={completedDeliveries.length}
               onViewMovements={() => setActiveTab("ganancias")}
-              onSynced={handleRiderPollarSynced}
             />
           )}
         </header>

@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import Navbar from "./components/Navbar";
-import { PollarAppProvider } from "./providers/PollarAppProvider";
 import { ThemeProvider } from "./providers/ThemeProvider";
 
 export const metadata: Metadata = {
-  title: "EcoBanco Bolivia | Recuperando nuestro valor en comunidad",
+  title: "EcoBanco Bolivia | Mercado barrial 0% comisión y Economía Circular",
   description:
-    "Tu mercado del barrio en Bolivia, sin comisiones y con entrega ecológica. Recuperando nuestro valor en comunidad.",
+    "Plataforma barrial 100% Web2 para caseritas y vecinos en Bolivia: 0% comisión por venta, retiro en puesto (Pick-up 0 Bs), cashback solidario en MOTES no convertibles, valoración comercial e impacto ASG.",
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('ecobanco_theme');var m=t==='dark'?'dark':'light';document.documentElement.dataset.theme=m;if(m==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){document.documentElement.dataset.theme='light';}})();`;
@@ -25,10 +24,8 @@ export default function RootLayout({
           suppressHydrationWarning
         />
         <ThemeProvider>
-          <PollarAppProvider>
-            <Navbar />
-            <div className="flex-1 flex flex-col">{children}</div>
-          </PollarAppProvider>
+          <Navbar />
+          <div className="flex-1 flex flex-col">{children}</div>
         </ThemeProvider>
       </body>
     </html>

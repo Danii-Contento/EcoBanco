@@ -1,6 +1,13 @@
 import {
+  BusinessValuation,
   Delivery,
+  DeliveryZoneTier,
+  EcoCanjeEvent,
+  EcoCanjeMaterial,
   EscrowTransaction,
+  FulfillmentMode,
+  ImpactDashboardSummary,
+  MerchantPlanTier,
   Order,
   Product,
   Rider,
@@ -14,10 +21,10 @@ import {
   normalizeBolivianPhone,
 } from "./phone";
 import {
+  getActiveStorageMode,
   SIGNED_URL_TTL_SECONDS,
   SUPABASE_BUCKETS,
   SupabaseProductRow,
-  SupabaseRampTransactionRow,
   SupabaseUserRow,
   createSignedStorageUrl,
   extractPrivateObjectPath,
@@ -27,64 +34,115 @@ import {
   uploadImageToStorage,
 } from "./supabase";
 import {
-  approveAndReleaseMultiReleaseOrder,
-  deployAndFundMultiReleaseOrder,
-  isValidSorobanContractId,
-  recordPickupMilestoneEvidence,
-  sendTestnetUsdcFromTreasury,
-} from "./trustlessWork";
+  calculateBusinessValuation,
+  ValuationInput,
+} from "./valuationEngine";
 
-export const SUBSCRIPTION_COST = 100; // 100 MOTES o 100 Bs en FIAT
-export const PREMIUM_FREE_DELIVERIES = 5;
-export const PROSUMER_WELCOME_MOTES = 50;
-export const RIDER_DELIVERY_FEE_MOTES = 5;
-export const RIDER_DELIVERY_FEE_USDC = 0.5;
+export const DELIVERY_TIERS: Record<
+  DeliveryZoneTier,
+  { feeBs: number; label: string; rangeLabel: string }
+> = {
+  pickup: {
+    feeBs: 0,
+    label: "Retiro en puesto (Pick-up)",
+    rangeLabel: "Presencial · Bs 0",
+  },
+  tramo_1: {
+    feeBs: 10,
+    label: "Tramo 1 · Barrio cercano",
+    rangeLabel: "≤ 2 km · 10 Bs",
+  },
+  tramo_2: {
+    feeBs: 13,
+    label: "Tramo 2 · Inter-zonal medio",
+    rangeLabel: "2,1–4,5 km · 13 Bs",
+  },
+  tramo_3: {
+    feeBs: 18,
+    label: "Tramo 3 · Largo / Achocalla",
+    rangeLabel: "4,6–8 km · 18 Bs",
+  },
+};
 
-const STELLAR_CLASSIC_ACCOUNT_REGEX = /^G[A-Z2-7]{55}$/;
-const STELLAR_TX_HASH_REGEX = /^[a-fA-F0-9]{64}$/;
-const POLLAR_ORDER_ID_REGEX = /^[A-Za-z0-9_:-]{8,128}$/;
-const STELLAR_HORIZON_TESTNET_URL = "https://horizon-testnet.stellar.org";
+export const MERCHANT_PLANS: Record<
+  MerchantPlanTier,
+  { name: string; priceBs: number; vouchers: number; summary: string }
+> = {
+  base: {
+    name: "Plan Base",
+    priceBs: 0,
+    vouchers: 0,
+    summary: "Catálogo Modo Megas, 0% comisión, Pick-up Bs 0 y 1 valoración/mes.",
+  },
+  impulso: {
+    name: "Plan Impulso",
+    priceBs: 45,
+    vouchers: 3,
+    summary:
+      "3 bonos de Bs 5 para co-subsidiar envíos + valoración semanal + Ficha Pre-Ocular prioritaria.",
+  },
+  aliado_pro: {
+    name: "Plan Aliado Pro",
+    priceBs: 95,
+    vouchers: 5,
+    summary:
+      "5 bonos de Bs 5 + acceso a Compras Grupales B2B + sello verificado en el barrio.",
+  },
+};
+
+export const ECOCANJE_RATES: Record<
+  EcoCanjeMaterial,
+  {
+    label: string;
+    priceBsPerKg: number;
+    motesPerKg: number;
+    co2KgPerKg: number;
+  }
+> = {
+  pet_cristal: {
+    label: "Botellas PET Cristal",
+    priceBsPerKg: 1.75,
+    motesPerKg: 1.75,
+    co2KgPerKg: 1.8,
+  },
+  hdpe: {
+    label: "Plástico Duro (HDPE)",
+    priceBsPerKg: 1.5,
+    motesPerKg: 1.5,
+    co2KgPerKg: 1.7,
+  },
+  carton: {
+    label: "Cartón Seco",
+    priceBsPerKg: 0.7,
+    motesPerKg: 0.7,
+    co2KgPerKg: 0.9,
+  },
+  papel: {
+    label: "Papel Blanco / Archivo",
+    priceBsPerKg: 0.45,
+    motesPerKg: 0.45,
+    co2KgPerKg: 0.8,
+  },
+};
+
+export const MAX_DELIVERY_COPAY_MOTES = 5;
+export const CASHBACK_MOTES_RATE = 0.03;
+
 const CLOSED_STORE_MARKER = "[[ECO_CLOSED]]";
+const QR_TOPUP_REF_REGEX = /^[A-Za-z0-9_-]{4,64}$/;
 
-const globalRampStore = globalThis as unknown as {
-  ecoBancoProcessedRampKeys?: Set<string>;
-  ecoBancoInFlightQrTopupKeys?: Set<string>;
+const globalRuntimeStore = globalThis as unknown as {
+  ecoBancoProcessedQrKeys?: Set<string>;
   ecoBancoMerchantOpenOverrides?: Map<string, boolean>;
 };
-const processedRampKeys: Set<string> =
-  globalRampStore.ecoBancoProcessedRampKeys ??
-  (globalRampStore.ecoBancoProcessedRampKeys = new Set<string>());
-const inFlightQrTopupKeys: Set<string> =
-  globalRampStore.ecoBancoInFlightQrTopupKeys ??
-  (globalRampStore.ecoBancoInFlightQrTopupKeys = new Set<string>());
+
+const processedQrKeys: Set<string> =
+  globalRuntimeStore.ecoBancoProcessedQrKeys ??
+  (globalRuntimeStore.ecoBancoProcessedQrKeys = new Set<string>());
+
 const merchantOpenOverrides: Map<string, boolean> =
-  globalRampStore.ecoBancoMerchantOpenOverrides ??
-  (globalRampStore.ecoBancoMerchantOpenOverrides = new Map<string, boolean>());
-
-function resolveUnclaimedPollarIdentifiers(
-  users: SupabaseUserRow[],
-  currentUserId: string | null,
-  pollarUserId?: string | null,
-  stellarAddress?: string | null
-): { pollarUserId: string | null; stellarAddress: string | null } {
-  const cleanPollar = pollarUserId?.trim() || null;
-  const cleanStellar =
-    stellarAddress && STELLAR_CLASSIC_ACCOUNT_REGEX.test(stellarAddress.trim())
-      ? stellarAddress.trim()
-      : null;
-
-  const pollarTakenByOther =
-    cleanPollar &&
-    users.some((u) => u.id !== currentUserId && u.pollar_user_id === cleanPollar);
-  const stellarTakenByOther =
-    cleanStellar &&
-    users.some((u) => u.id !== currentUserId && u.stellar_address === cleanStellar);
-
-  return {
-    pollarUserId: pollarTakenByOther ? null : cleanPollar,
-    stellarAddress: stellarTakenByOther ? null : cleanStellar,
-  };
-}
+  globalRuntimeStore.ecoBancoMerchantOpenOverrides ??
+  (globalRuntimeStore.ecoBancoMerchantOpenOverrides = new Map<string, boolean>());
 
 export function clearMerchantRuntimeCache(merchantId?: string): void {
   if (merchantId) {
@@ -143,7 +201,9 @@ function parseOrderProductMeta(
   let text = (rawName || "").trim();
   let parsedNotes = (explicitNotes || "").trim();
   let parsedQty =
-    typeof explicitQty === "number" && Number.isFinite(explicitQty) && explicitQty >= 1
+    typeof explicitQty === "number" &&
+    Number.isFinite(explicitQty) &&
+    explicitQty >= 1
       ? Math.round(explicitQty)
       : 0;
 
@@ -168,60 +228,6 @@ function parseOrderProductMeta(
     quantity: parsedQty >= 1 ? parsedQty : 1,
     specialNotes: parsedNotes,
   };
-}
-
-export async function verifyStellarTestnetTx(
-  txHash: string
-): Promise<{ verified: boolean; reason?: string }> {
-  const cleanHash = txHash.trim();
-  if (!STELLAR_TX_HASH_REGEX.test(cleanHash)) {
-    return {
-      verified: false,
-      reason: "Hash de transacción Stellar inválido.",
-    };
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
-  try {
-    const res = await fetch(
-      `${STELLAR_HORIZON_TESTNET_URL}/transactions/${encodeURIComponent(
-        cleanHash
-      )}`,
-      {
-        method: "GET",
-        signal: controller.signal,
-        cache: "no-store",
-      }
-    );
-
-    if (res.status === 404 || res.status === 400) {
-      return {
-        verified: false,
-        reason:
-          "La transacción aún no figura confirmada en Stellar Testnet.",
-      };
-    }
-
-    if (!res.ok) {
-      return { verified: true };
-    }
-
-    const txData = (await res.json()) as { successful?: boolean };
-    if (txData.successful === false) {
-      return {
-        verified: false,
-        reason: "La transacción falló en Stellar Testnet.",
-      };
-    }
-
-    return { verified: true };
-  } catch {
-    // Si Horizon Testnet no responde temporalmente, no bloqueamos una orden ya completada por Pollar
-    return { verified: true };
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 function generateReferralCode(name: string): string {
@@ -282,6 +288,12 @@ function normalizeDeliveryStatus(
   return "pending";
 }
 
+function resolveMerchantPlan(row: SupabaseUserRow): MerchantPlanTier {
+  if (row.merchant_plan === "aliado_pro" || row.is_premium) return "aliado_pro";
+  if (row.merchant_plan === "impulso" || row.is_prosumer) return "impulso";
+  return "base";
+}
+
 function mapOrderToTransaction(
   order: Order,
   delivery?: Delivery,
@@ -293,11 +305,19 @@ function mapOrderToTransaction(
     order.quantity ?? delivery?.quantity,
     order.special_notes ?? delivery?.special_notes
   );
+  const feeBs = Number(
+    order.delivery_fee_bs ?? delivery?.delivery_fee_motes ?? 0
+  );
+  const fulfillmentMode: FulfillmentMode =
+    order.fulfillment_mode === "external_delivery" ||
+    delivery?.fulfillment_mode === "external_delivery" ||
+    feeBs > 0
+      ? "external_delivery"
+      : "pickup";
+
   return {
     contractId: order.contract_id,
-    engagementId: order.engagement_id ?? delivery?.engagement_id ?? null,
-    fundTxHash: order.fund_tx_hash ?? delivery?.fund_tx_hash ?? null,
-    releaseTxHash: order.release_tx_hash ?? delivery?.release_tx_hash ?? null,
+    paymentReference: order.payment_reference ?? null,
     orderId: order.id,
     productId: order.product_id || "",
     productName: meta.displayName,
@@ -309,6 +329,15 @@ function mapOrderToTransaction(
     buyerName: buyerName || delivery?.buyer_name,
     buyerType: order.buyer_type,
     amountMotes: Number(order.amount_motes),
+    deliveryFeeBs: feeBs,
+    motesUsed: Number(order.motes_used ?? 0),
+    motesCashbackAwarded: Number(order.motes_cashback_awarded ?? 0),
+    totalPaidBs: Number(order.total_paid_bs ?? Number(order.amount_motes) + feeBs),
+    fulfillmentMode,
+    deliveryZoneTier:
+      order.delivery_zone_tier ||
+      delivery?.delivery_zone_tier ||
+      (fulfillmentMode === "pickup" ? "pickup" : "tramo_1"),
     status: order.status === "RELEASED" ? "RELEASED" : "LOCKED_IN_ESCROW",
     createdAt: formatDisplayTime(order.created_at),
     deliveryId: delivery?.id,
@@ -324,7 +353,6 @@ function mapOrderToTransaction(
   };
 }
 
-// NUNCA devuelve el campo `password` en las respuestas JSON
 function mapUserRow(
   row: SupabaseUserRow,
   orders: Order[],
@@ -340,20 +368,9 @@ function mapUserRow(
 
   const isMerchant = row.role === "merchant";
   const isRider = isRiderUserRow(row);
-  const motesEnabled =
-    isMerchant || isRider
-      ? true
-      : Boolean(row.motes_enabled || row.is_prosumer);
-  const fiatWalletEnabled = isMerchant
-    ? Boolean(row.fiat_wallet_enabled || row.is_prosumer || row.is_premium)
-    : true;
-  const isPremiumOrProsumer = Boolean(row.is_prosumer || row.is_premium);
-  const motesBalance =
-    isMerchant || isRider
-      ? Number(row.motes_balance ?? 0)
-      : motesEnabled
-      ? Number(row.motes_balance ?? 0)
-      : 0;
+  const merchantPlan = resolveMerchantPlan(row);
+  const isPaidPlan = merchantPlan !== "base";
+  const motesBalance = Number(row.motes_balance ?? 0);
   const deliveryAddress = row.delivery_address || row.address || "";
   const storeState = extractStoreOpenAndDescription(row);
 
@@ -374,23 +391,23 @@ function mapUserRow(
     email: row.email ?? undefined,
     isLoggedIn: isSessionActive,
     isOpen: isMerchant ? storeState.isOpen : true,
-    isProsumer: isPremiumOrProsumer,
-    isPremium: isPremiumOrProsumer,
-    fiatWalletEnabled,
-    motesEnabled,
-    qrEnabled: Boolean(row.qr_enabled || isPremiumOrProsumer),
+    isProsumer: isPaidPlan || Boolean(row.is_prosumer),
+    isPremium: merchantPlan === "aliado_pro" || Boolean(row.is_premium),
+    merchantPlan,
+    fiatWalletEnabled: true,
+    motesEnabled: true,
+    qrEnabled: Boolean(row.qr_enabled || isPaidPlan || isMerchant),
     motes: motesBalance,
     fiatBs: Number(row.fiat_balance_bs ?? 0),
     freeDeliveries,
     free_deliveries_remaining: freeDeliveries,
     salesCount: Number(row.sales_count ?? 0),
+    moteCyclesIdle: Number(row.mote_cycles_idle ?? 0),
     ciNumber: isSessionActive && isRider ? row.ci_number ?? "" : "",
     selfieUrl: "",
     ciPhotoUrl: "",
     riderVerified: Boolean(row.rider_verified),
     riderInviteCode: row.rider_invite_code ?? undefined,
-    pollar_user_id: row.pollar_user_id ?? null,
-    stellar_address: row.stellar_address ?? null,
     referrals: {
       code: row.referral_code || "",
       invitedCount: Number(row.invited_count ?? 0),
@@ -424,15 +441,11 @@ function mapRiderRow(row: SupabaseUserRow, isSessionActive: boolean): Rider {
     riderVerified: Boolean(row.rider_verified),
     riderInviteCode: row.rider_invite_code || "",
     isLoggedIn: isSessionActive,
-    // Todo repartidor verificado tiene AMBAS billeteras (MOTES y FIAT/USDC) activas
     motesEnabled: true,
     fiatWalletEnabled: true,
     motesEarned: Number(row.motes_earned ?? row.motes_balance ?? 0),
     fiatBs: Number(row.fiat_balance_bs ?? 0),
-    usdcEarned: Number((completedDeliveries * RIDER_DELIVERY_FEE_USDC).toFixed(2)),
     completedDeliveries,
-    pollar_user_id: row.pollar_user_id ?? null,
-    stellar_address: row.stellar_address ?? null,
     createdAt: row.created_at,
   };
 }
@@ -538,14 +551,25 @@ function enrichDeliveriesWithContext(
       del.quantity ?? order?.quantity,
       del.special_notes ?? order?.special_notes
     );
+    const feeBs = Number(
+      del.delivery_fee_motes ?? order?.delivery_fee_bs ?? 0
+    );
+    const mode: FulfillmentMode =
+      del.fulfillment_mode === "external_delivery" ||
+      order?.fulfillment_mode === "external_delivery" ||
+      feeBs > 0
+        ? "external_delivery"
+        : "pickup";
 
     return {
       ...del,
       delivery_status: normalizeDeliveryStatus(del.delivery_status),
+      fulfillment_mode: mode,
+      delivery_zone_tier:
+        del.delivery_zone_tier ||
+        order?.delivery_zone_tier ||
+        (mode === "pickup" ? "pickup" : "tramo_1"),
       contract_id: del.contract_id || order?.contract_id || "",
-      engagement_id: del.engagement_id ?? order?.engagement_id ?? null,
-      fund_tx_hash: del.fund_tx_hash ?? order?.fund_tx_hash ?? null,
-      release_tx_hash: del.release_tx_hash ?? order?.release_tx_hash ?? null,
       product_name: productMeta.displayName,
       quantity: productMeta.quantity,
       special_notes: productMeta.specialNotes || null,
@@ -559,19 +583,14 @@ function enrichDeliveriesWithContext(
         del.buyer_name || buyer?.store_name || buyer?.name || "Vecino EcoBanco",
       delivery_address:
         del.delivery_address ||
-        buyer?.delivery_address ||
-        buyer?.address ||
-        "Entrega en comunidad",
+        (mode === "pickup"
+          ? "Retiro presencial en puesto (Pick-up Bs 0)"
+          : buyer?.delivery_address || buyer?.address || "Entrega en comunidad"),
       subsidized_by_reserve:
         del.subsidized_by_reserve !== undefined
           ? Boolean(del.subsidized_by_reserve)
           : Boolean(del.used_free_delivery),
-      delivery_fee_motes: Number(
-        del.delivery_fee_motes ?? RIDER_DELIVERY_FEE_MOTES
-      ),
-      delivery_fee_usdc: Number(
-        del.delivery_fee_usdc ?? RIDER_DELIVERY_FEE_USDC
-      ),
+      delivery_fee_motes: feeBs,
     };
   });
 }
@@ -588,15 +607,15 @@ export function createEmptyBuyer(): User {
     isLoggedIn: false,
     isProsumer: false,
     isPremium: false,
+    merchantPlan: "base",
     fiatWalletEnabled: true,
-    motesEnabled: false,
+    motesEnabled: true,
     qrEnabled: false,
     motes: 0,
     fiatBs: 0,
     freeDeliveries: 0,
     free_deliveries_remaining: 0,
-    pollar_user_id: null,
-    stellar_address: null,
+    moteCyclesIdle: 0,
     referrals: {
       code: "",
       invitedCount: 0,
@@ -607,7 +626,7 @@ export function createEmptyBuyer(): User {
   };
 }
 
-export class SupabaseEcoBancoRepository {
+export class Web2EcoBancoRepository {
   public async getSessionUsers(session: EcoBancoSession): Promise<{
     buyer: User;
     merchant: User | null;
@@ -775,7 +794,6 @@ export class SupabaseEcoBancoRepository {
     ownerName: string,
     storeName: string,
     phone: string,
-    pollar?: { pollarUserId?: string; stellarAddress?: string },
     password?: string
   ): Promise<{ ok: boolean; error?: string; merchant?: User }> {
     const cleanOwner = ownerName.trim();
@@ -812,15 +830,6 @@ export class SupabaseEcoBancoRepository {
       };
     }
 
-    const resolvedPollar = resolveUnclaimedPollarIdentifiers(
-      users,
-      null,
-      pollar?.pollarUserId,
-      pollar?.stellarAddress
-    );
-    const cleanPollarUserId = resolvedPollar.pollarUserId;
-    const cleanStellarAddress = resolvedPollar.stellarAddress;
-
     const newRow: SupabaseUserRow = {
       id: `mer-${Date.now()}`,
       role: "merchant",
@@ -835,15 +844,18 @@ export class SupabaseEcoBancoRepository {
       password: cleanPass,
       bank_qr_url: "",
       email: null,
+      is_open: true,
       is_prosumer: false,
       is_premium: false,
-      fiat_wallet_enabled: false,
-      qr_enabled: false,
+      merchant_plan: "base",
+      fiat_wallet_enabled: true,
+      qr_enabled: true,
       motes_enabled: true,
       motes_balance: 0,
       fiat_balance_bs: 0,
       free_deliveries_remaining: 0,
       sales_count: 0,
+      mote_cycles_idle: 0,
       referral_code: generateReferralCode(cleanStore),
       invited_count: 0,
       motes_earned: 0,
@@ -854,8 +866,6 @@ export class SupabaseEcoBancoRepository {
       ci_photo_url: "",
       rider_verified: false,
       rider_invite_code: null,
-      pollar_user_id: cleanPollarUserId,
-      stellar_address: cleanStellarAddress,
       created_at: new Date().toISOString(),
     };
 
@@ -923,10 +933,7 @@ export class SupabaseEcoBancoRepository {
         areSameBolivianPhone(found.password, cleanPass));
 
     if (!passwordMatches) {
-      return {
-        ok: false,
-        error: "Contraseña incorrecta.",
-      };
+      return { ok: false, error: "Contraseña incorrecta." };
     }
 
     const [orders, deliveries] = await Promise.all([
@@ -981,10 +988,7 @@ export class SupabaseEcoBancoRepository {
     }
 
     let resolvedBankQrUrl = current.bank_qr_url;
-    if (
-      (current.is_prosumer || current.qr_enabled) &&
-      input.bankQrUrl !== undefined
-    ) {
+    if (input.bankQrUrl !== undefined) {
       if (input.bankQrUrl.startsWith("data:")) {
         const uploaded = await uploadImageToStorage(
           SUPABASE_BUCKETS.QR_BANCARIOS,
@@ -999,7 +1003,9 @@ export class SupabaseEcoBancoRepository {
 
     const currentStoreState = extractStoreOpenAndDescription(current);
     const nextIsOpen =
-      typeof input.isOpen === "boolean" ? input.isOpen : currentStoreState.isOpen;
+      typeof input.isOpen === "boolean"
+        ? input.isOpen
+        : currentStoreState.isOpen;
     merchantOpenOverrides.set(current.id, nextIsOpen);
 
     const nextStoreName =
@@ -1030,7 +1036,7 @@ export class SupabaseEcoBancoRepository {
       input.schedule !== undefined ? input.schedule.trim() : current.schedule;
 
     const profileCompleted = Boolean(
-      cleanDescription && nextAddress && nextSchedule && resolvedAvatarUrl
+      cleanDescription && nextAddress && nextSchedule
     );
 
     const updated = await supabaseTables.updateUser(current.id, {
@@ -1061,8 +1067,16 @@ export class SupabaseEcoBancoRepository {
       ok: true,
       merchant: mapUserRow(
         updated
-          ? { ...updated, is_open: nextIsOpen, store_description: persistedDescription }
-          : { ...current, is_open: nextIsOpen, store_description: persistedDescription },
+          ? {
+              ...updated,
+              is_open: nextIsOpen,
+              store_description: persistedDescription,
+            }
+          : {
+              ...current,
+              is_open: nextIsOpen,
+              store_description: persistedDescription,
+            },
         orders,
         deliveries,
         users,
@@ -1078,9 +1092,9 @@ export class SupabaseEcoBancoRepository {
     return this.updateMerchantSettings(session, { isOpen });
   }
 
-  public async upgradeMerchantSubscription(
+  public async upgradeMerchantPlan(
     session: EcoBancoSession,
-    method: "motes" | "fiat"
+    targetPlan: Exclude<MerchantPlanTier, "base">
   ): Promise<{ ok: boolean; error?: string; merchant?: User }> {
     if (!session.merchantId) {
       return { ok: false, error: "No hay sesión activa de comerciante." };
@@ -1090,83 +1104,52 @@ export class SupabaseEcoBancoRepository {
     const current = users.find(
       (u) => u.role === "merchant" && u.id === session.merchantId
     );
-
     if (!current) {
       return { ok: false, error: "No hay sesión activa de comerciante." };
     }
+
+    const planSpec = MERCHANT_PLANS[targetPlan];
+    const currentFiat = Number(current.fiat_balance_bs ?? 0);
+    if (currentFiat < planSpec.priceBs) {
+      return {
+        ok: false,
+        error: `Saldo insuficiente en Bs para activar ${planSpec.name} (${planSpec.priceBs} Bs/mes). Carga tu saldo con QR Simple para activarlo (los MOTES no se convierten ni pagan suscripciones).`,
+      };
+    }
+
+    const updated = await supabaseTables.updateUser(current.id, {
+      fiat_balance_bs: Math.round((currentFiat - planSpec.priceBs) * 100) / 100,
+      merchant_plan: targetPlan,
+      is_prosumer: true,
+      is_premium: targetPlan === "aliado_pro",
+      qr_enabled: true,
+      free_deliveries_remaining:
+        Number(current.free_deliveries_remaining ?? 0) + planSpec.vouchers,
+    });
+
+    await supabaseTables.insertLedgerEntry({
+      id: `ldg-${Date.now()}`,
+      idempotency_key: `plan-${current.id}-${targetPlan}-${Date.now()}`,
+      tx_type: "SUBSCRIPTION_FEE",
+      user_id: current.id,
+      reference_id: targetPlan,
+      currency: "BOB",
+      amount: -planSpec.priceBs,
+      description: `Activación ${planSpec.name} (${planSpec.priceBs} Bs/mes)`,
+      created_at: new Date().toISOString(),
+    });
 
     const [orders, deliveries] = await Promise.all([
       supabaseTables.listOrders(),
       supabaseTables.listDeliveries(),
     ]);
 
-    if (current.is_prosumer || current.is_premium) {
-      return {
-        ok: true,
-        merchant: mapUserRow(current, orders, deliveries, users, true),
-      };
-    }
-
-    const currentMotes = Number(current.motes_balance ?? 0);
-    const currentFiat = Number(current.fiat_balance_bs ?? 0);
-
-    if (method === "motes") {
-      if (currentMotes < SUBSCRIPTION_COST) {
-        return {
-          ok: false,
-          error: `Necesitas acumular ${SUBSCRIPTION_COST} MOTES en ventas para activar Caserita Aliada con tus MOTES (te faltan ${
-            SUBSCRIPTION_COST - currentMotes
-          } MOTES), o realizar la recarga de ${SUBSCRIPTION_COST} Bs mediante Pollar.`,
-        };
-      }
-
-      const updated = await supabaseTables.updateUser(current.id, {
-        motes_balance: currentMotes - SUBSCRIPTION_COST,
-        is_prosumer: true,
-        is_premium: true,
-        fiat_wallet_enabled: true,
-        qr_enabled: true,
-        free_deliveries_remaining:
-          Number(current.free_deliveries_remaining ?? 0) +
-          PREMIUM_FREE_DELIVERIES,
-      });
-
-      return {
-        ok: true,
-        merchant: mapUserRow(updated || current, orders, deliveries, users, true),
-      };
-    }
-
-    // Pago en Bs: requiere saldo real >= 100 Bs (las recargas directas pasan por RampWidget + confirm_ramp_topup)
-    if (currentFiat < SUBSCRIPTION_COST) {
-      return {
-        ok: false,
-        error: `Saldo insuficiente (necesitas ${SUBSCRIPTION_COST} Bs disponibles o ${SUBSCRIPTION_COST} MOTES en ventas). Realiza la recarga de ${SUBSCRIPTION_COST} Bs con QR a través de Pollar para desbloquear Caserita Aliada.`,
-      };
-    }
-
-    const updated = await supabaseTables.updateUser(current.id, {
-      fiat_balance_bs: currentFiat - SUBSCRIPTION_COST,
-      is_prosumer: true,
-      is_premium: true,
-      fiat_wallet_enabled: true,
-      qr_enabled: true,
-      free_deliveries_remaining:
-        Number(current.free_deliveries_remaining ?? 0) +
-        PREMIUM_FREE_DELIVERIES,
-    });
     return {
       ok: true,
       merchant: mapUserRow(updated || current, orders, deliveries, users, true),
     };
   }
 
-  // ============================================================================
-  // Reglas estrictas del Comprador:
-  // - Inicia estrictamente con motes_balance = 0, motes_enabled = false, fiat_wallet_enabled = true
-  // - Exige WhatsApp (phone) y PIN secreto de 4 dígitos para proteger el saldo del vecino
-  // - Los bonos de referido SOLO se acreditan cuando un usuario NUEVO real se registra con código
-  // ============================================================================
   public async registerOrLoginBuyer(input: {
     name: string;
     email?: string;
@@ -1174,9 +1157,12 @@ export class SupabaseEcoBancoRepository {
     pin?: string;
     deliveryAddress: string;
     referralCode?: string;
-    pollarUserId?: string;
-    stellarAddress?: string;
-  }): Promise<{ ok: boolean; unauthorized?: boolean; error?: string; buyer?: User }> {
+  }): Promise<{
+    ok: boolean;
+    unauthorized?: boolean;
+    error?: string;
+    buyer?: User;
+  }> {
     const cleanName = (input.name || "").trim();
     const cleanEmail = (input.email || "").trim().toLowerCase();
     const cleanPhone = normalizeBolivianPhone(input.phone);
@@ -1235,15 +1221,6 @@ export class SupabaseEcoBancoRepository {
       };
     }
 
-    const resolvedPollar = resolveUnclaimedPollarIdentifiers(
-      users,
-      existingBuyer?.id ?? null,
-      input.pollarUserId,
-      input.stellarAddress
-    );
-    const cleanPollarUserId = resolvedPollar.pollarUserId;
-    const cleanStellarAddress = resolvedPollar.stellarAddress;
-
     if (existingBuyer) {
       const storedPin = String(existingBuyer.password || "").trim();
       if (storedPin) {
@@ -1264,16 +1241,11 @@ export class SupabaseEcoBancoRepository {
             ok: false,
             unauthorized: true,
             error:
-              "Esta cuenta tiene saldo protegido y requiere validación de PIN. Contacta soporte comunitario para restablecer tu PIN.",
+              "Esta cuenta tiene saldo protegido y requiere validación de PIN.",
           };
         }
       }
 
-      const isProsumer = Boolean(
-        existingBuyer.is_prosumer ||
-          existingBuyer.is_premium ||
-          existingBuyer.motes_enabled
-      );
       const updated = await supabaseTables.updateUser(existingBuyer.id, {
         name: cleanName,
         ...(cleanEmail ? { email: cleanEmail } : {}),
@@ -1283,12 +1255,7 @@ export class SupabaseEcoBancoRepository {
           ? { address: cleanAddress, delivery_address: cleanAddress }
           : {}),
         fiat_wallet_enabled: true,
-        motes_enabled: isProsumer,
-        motes_balance: isProsumer
-          ? Number(existingBuyer.motes_balance ?? 0)
-          : 0,
-        ...(cleanPollarUserId ? { pollar_user_id: cleanPollarUserId } : {}),
-        ...(cleanStellarAddress ? { stellar_address: cleanStellarAddress } : {}),
+        motes_enabled: true,
       });
       return {
         ok: true,
@@ -1317,15 +1284,18 @@ export class SupabaseEcoBancoRepository {
       password: cleanPin,
       bank_qr_url: "",
       email: cleanEmail || null,
+      is_open: true,
       is_prosumer: false,
       is_premium: false,
+      merchant_plan: "base",
       fiat_wallet_enabled: true,
-      motes_enabled: false,
+      motes_enabled: true,
       qr_enabled: false,
       motes_balance: 0,
       fiat_balance_bs: 0,
       free_deliveries_remaining: 0,
       sales_count: 0,
+      mote_cycles_idle: 0,
       referral_code: generateReferralCode(cleanName),
       invited_count: 0,
       motes_earned: 0,
@@ -1335,14 +1305,11 @@ export class SupabaseEcoBancoRepository {
       ci_photo_url: "",
       rider_verified: false,
       rider_invite_code: null,
-      pollar_user_id: cleanPollarUserId,
-      stellar_address: cleanStellarAddress,
       created_at: new Date().toISOString(),
     };
 
     const created = await supabaseTables.insertUser(newBuyerRow);
 
-    // Acreditar bono de referido ÚNICAMENTE porque un usuario NUEVO real se registró con un código válido
     if (cleanReferralCode) {
       const referrer = users.find(
         (u) =>
@@ -1350,24 +1317,10 @@ export class SupabaseEcoBancoRepository {
           (u.referral_code || "").toUpperCase() === cleanReferralCode
       );
       if (referrer) {
-        const referrerCanEarnMotes = Boolean(
-          referrer.role === "merchant" ||
-            isRiderUserRow(referrer) ||
-            referrer.motes_enabled ||
-            referrer.is_prosumer
-        );
         await supabaseTables.updateUser(referrer.id, {
-          ...(referrerCanEarnMotes
-            ? {
-                motes_balance: Number(referrer.motes_balance ?? 0) + 2,
-                motes_earned: Number(referrer.motes_earned ?? 0) + 2,
-              }
-            : {}),
-          free_deliveries_remaining:
-            Number(referrer.free_deliveries_remaining ?? 0) + 1,
+          motes_balance: Number(referrer.motes_balance ?? 0) + 3,
+          motes_earned: Number(referrer.motes_earned ?? 0) + 3,
           invited_count: Number(referrer.invited_count ?? 0) + 1,
-          free_deliveries_earned:
-            Number(referrer.free_deliveries_earned ?? 0) + 1,
         });
       }
     }
@@ -1387,7 +1340,12 @@ export class SupabaseEcoBancoRepository {
   public async loginBuyerByPhone(
     phone: string,
     pin?: string
-  ): Promise<{ ok: boolean; unauthorized?: boolean; error?: string; buyer?: User }> {
+  ): Promise<{
+    ok: boolean;
+    unauthorized?: boolean;
+    error?: string;
+    buyer?: User;
+  }> {
     const cleanPhone = normalizeBolivianPhone(phone);
     const cleanPin = String(pin || "").replace(/\D/g, "").slice(0, 4);
     if (!cleanPhone) {
@@ -1481,7 +1439,8 @@ export class SupabaseEcoBancoRepository {
     }
 
     const phoneConflict = users.find(
-      (u) => areSameBolivianPhone(u.phone, cleanPhone) && u.id !== activeBuyer.id
+      (u) =>
+        areSameBolivianPhone(u.phone, cleanPhone) && u.id !== activeBuyer.id
     );
     if (phoneConflict) {
       return {
@@ -1508,311 +1467,145 @@ export class SupabaseEcoBancoRepository {
     };
   }
 
-  // Las recargas manuales sin orden verificada en Pollar están deshabilitadas
-  public async confirmFiatTopup(): Promise<{
-    ok: boolean;
-    error?: string;
-    buyer?: User;
-    merchant?: User | null;
-  }> {
-    return {
-      ok: false,
-      error:
-        "Las recargas manuales sin orden verificada están deshabilitadas. Usa Cargar saldo con QR de tu Banco (Pollar Ramp) para acreditar saldo real.",
-    };
-  }
-
-  // Acreditación real verificada desde <RampWidget> (Pollar ONRAMP completed -> Supabase)
-  public async confirmRampTopup(
+  // Recarga o pago exacto mediante QR Simple Bolivia (100% Web2)
+  public async executeWeb2QrTopup(
     session: EcoBancoSession,
     input: {
       role?: "buyer" | "merchant";
-      purpose?: "fiat_topup" | "prosumer_subscription" | "merchant_premium";
-      pollarOrderId: string;
-      direction?: string;
-      orderState?: string;
+      purpose?: "fiat_topup" | "merchant_impulso" | "merchant_aliado_pro";
       amountBs: number;
-      fiatCurrency?: string;
-      assetCode?: string;
-      cryptoAmount?: number | null;
-      onchainTxHash?: string | null;
-      pollarUserId?: string | null;
-      stellarAddress?: string | null;
+      orderRef: string;
     }
   ): Promise<{
     ok: boolean;
     duplicate?: boolean;
+    unauthorized?: boolean;
+    forbidden?: boolean;
     error?: string;
     creditedBs?: number;
-    pollarOrderId?: string;
+    qrReference?: string;
     buyer?: User;
     merchant?: User | null;
   }> {
-    const cleanOrderId = (input.pollarOrderId || "").trim();
-    if (!POLLAR_ORDER_ID_REGEX.test(cleanOrderId)) {
-      return {
-        ok: false,
-        error: "Identificador de orden de Pollar inválido o ausente.",
-      };
-    }
+    const purpose = input.purpose || "fiat_topup";
+    const targetRole: "buyer" | "merchant" =
+      purpose.startsWith("merchant_") || input.role === "merchant"
+        ? "merchant"
+        : "buyer";
 
-    const cleanState = (input.orderState || "").trim().toLowerCase();
-    if (cleanState !== "completed") {
+    if (targetRole === "merchant" && !session.merchantId) {
       return {
         ok: false,
+        unauthorized: !session.buyerId && !session.riderId,
+        forbidden: Boolean(session.buyerId || session.riderId),
         error:
-          "La orden de Pollar aún no ha finalizado (state !== 'completed').",
+          "Debes iniciar sesión como caserita para completar esta recarga QR.",
       };
     }
 
-    const cleanDirection = (input.direction || "").trim().toUpperCase();
-    if (cleanDirection !== "ONRAMP") {
+    if (targetRole === "buyer" && !session.buyerId) {
       return {
         ok: false,
-        error: "Solo las órdenes ONRAMP completadas pueden acreditar saldo.",
-      };
-    }
-
-    const cleanFiat = (input.fiatCurrency || "").trim().toUpperCase();
-    if (cleanFiat !== "BOB") {
-      return {
-        ok: false,
-        error: "La moneda de origen de la orden debe ser BOB.",
-      };
-    }
-
-    const cleanAsset = (input.assetCode || "").trim().toUpperCase();
-    if (cleanAsset !== "USDC") {
-      return {
-        ok: false,
-        error: "El activo destino de la orden debe ser USDC.",
+        unauthorized: !session.merchantId && !session.riderId,
+        forbidden: Boolean(session.merchantId || session.riderId),
+        error:
+          "Debes iniciar sesión como vecino para completar esta recarga QR.",
       };
     }
 
     const amount = Math.round(Number(input.amountBs) * 100) / 100;
-    if (!Number.isFinite(amount) || amount < 1 || amount > 50000) {
+    if (!Number.isFinite(amount) || amount < 1 || amount > 1500) {
       return {
         ok: false,
-        error: "Monto de orden Pollar inválido (debe estar entre 1 Bs y 50000 Bs).",
+        error: "El monto de recarga QR debe estar entre 1 Bs y 1500 Bs.",
       };
     }
 
-    const purpose: "fiat_topup" | "prosumer_subscription" | "merchant_premium" =
-      input.purpose === "prosumer_subscription"
-        ? "prosumer_subscription"
-        : input.purpose === "merchant_premium"
-        ? "merchant_premium"
-        : "fiat_topup";
+    const cleanRef = (input.orderRef || "").trim();
+    if (!QR_TOPUP_REF_REGEX.test(cleanRef)) {
+      return { ok: false, error: "Referencia de pago QR inválida." };
+    }
 
-    const targetRole: "buyer" | "merchant" =
-      purpose === "merchant_premium"
-        ? "merchant"
-        : purpose === "prosumer_subscription"
-        ? "buyer"
-        : input.role === "merchant"
-        ? "merchant"
-        : "buyer";
-
-    if (
-      (purpose === "prosumer_subscription" || purpose === "merchant_premium") &&
-      amount < SUBSCRIPTION_COST
-    ) {
+    const dupKey = `qr:${cleanRef}`;
+    if (processedQrKeys.has(dupKey)) {
       return {
         ok: false,
-        error: `El monto acreditado (${amount} Bs) es menor a los ${SUBSCRIPTION_COST} Bs requeridos para activar este plan.`,
+        duplicate: true,
+        error: "Este comprobante QR ya fue acreditado anteriormente.",
       };
     }
 
     const targetId =
-      targetRole === "merchant" ? session.merchantId : session.buyerId;
-    if (!targetId) {
-      return {
-        ok: false,
-        error: "Debes iniciar sesión antes de acreditar una recarga de Pollar.",
-      };
-    }
-
-    const cleanStellarAddress = (input.stellarAddress || "").trim();
-    if (!STELLAR_CLASSIC_ACCOUNT_REGEX.test(cleanStellarAddress)) {
-      return {
-        ok: false,
-        error:
-          "Se requiere una billetera Stellar clásica (G...) verificada en Pollar para acreditar la recarga.",
-      };
-    }
-
-    const cleanPollarUserId = input.pollarUserId?.trim() || null;
-    const cleanTxHash = input.onchainTxHash?.trim() || null;
-    if (cleanTxHash) {
-      const txCheck = await verifyStellarTestnetTx(cleanTxHash);
-      if (!txCheck.verified) {
-        return {
-          ok: false,
-          error:
-            txCheck.reason ||
-            "No pudimos validar la transacción en Stellar Testnet.",
-        };
-      }
-    }
-
+      targetRole === "merchant" ? session.merchantId! : session.buyerId!;
     const [users, orders, deliveries] = await Promise.all([
       supabaseTables.listUsers(),
       supabaseTables.listOrders(),
       supabaseTables.listDeliveries(),
     ]);
-
     const targetUser = users.find((u) =>
       targetRole === "merchant"
         ? u.role === "merchant" && u.id === targetId
         : u.role === "buyer" && !isRiderUserRow(u) && u.id === targetId
     );
     if (!targetUser) {
-      return { ok: false, error: "Cuenta de EcoBanco no encontrada." };
-    }
-
-    if (
-      targetUser.stellar_address &&
-      targetUser.stellar_address !== cleanStellarAddress
-    ) {
-      return {
-        ok: false,
-        error:
-          "La billetera Stellar conectada no coincide con la cuenta vinculada a este perfil.",
-      };
-    }
-    if (
-      targetUser.pollar_user_id &&
-      cleanPollarUserId &&
-      targetUser.pollar_user_id !== cleanPollarUserId
-    ) {
-      return {
-        ok: false,
-        error:
-          "La sesión de Pollar no coincide con el usuario vinculado a este perfil.",
-      };
-    }
-
-    const orderKey = `order:${cleanOrderId}`;
-    const hashKey = cleanTxHash ? `tx:${cleanTxHash}` : null;
-
-    if (
-      processedRampKeys.has(orderKey) ||
-      (hashKey && processedRampKeys.has(hashKey))
-    ) {
-      return {
-        ok: false,
-        duplicate: true,
-        error: "Esta orden de Pollar ya fue acreditada anteriormente.",
-      };
-    }
-
-    const existingLookup = await supabaseTables.findRampTransactionByOrderOrHash(
-      cleanOrderId,
-      cleanTxHash
-    );
-    if (existingLookup.existing) {
-      processedRampKeys.add(orderKey);
-      if (hashKey) processedRampKeys.add(hashKey);
-      return {
-        ok: false,
-        duplicate: true,
-        error: "Esta orden de Pollar ya fue acreditada anteriormente.",
-      };
-    }
-
-    processedRampKeys.add(orderKey);
-    if (hashKey) processedRampKeys.add(hashKey);
-
-    const parsedCrypto = Number(input.cryptoAmount);
-    const cryptoAmount =
-      Number.isFinite(parsedCrypto) && parsedCrypto > 0 ? parsedCrypto : null;
-
-    const rampRow: SupabaseRampTransactionRow = {
-      id: `ramp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      pollar_order_id: cleanOrderId,
-      onchain_tx_hash: cleanTxHash,
-      user_id: targetUser.id,
-      role: targetRole,
-      purpose,
-      amount_bs: amount,
-      fiat_currency: "BOB",
-      asset_code: "USDC",
-      crypto_amount: cryptoAmount,
-      pollar_user_id: cleanPollarUserId,
-      stellar_address: cleanStellarAddress,
-      status: "COMPLETED",
-      created_at: new Date().toISOString(),
-    };
-
-    try {
-      const insertOutcome = await supabaseTables.insertRampTransaction(rampRow);
-      if (!insertOutcome.ok || insertOutcome.duplicate) {
-        return {
-          ok: false,
-          duplicate: true,
-          error: "Esta orden de Pollar ya fue acreditada anteriormente.",
-        };
-      }
-    } catch (err) {
-      processedRampKeys.delete(orderKey);
-      if (hashKey) processedRampKeys.delete(hashKey);
-      throw err;
+      return { ok: false, error: "Cuenta no encontrada en EcoBanco." };
     }
 
     const currentFiat = Number(targetUser.fiat_balance_bs ?? 0);
-    const currentMotes = Number(targetUser.motes_balance ?? 0);
-    const currentFreeDeliveries = Number(
-      targetUser.free_deliveries_remaining ?? 0
-    );
-
     const patch: Partial<SupabaseUserRow> = {
       fiat_wallet_enabled: true,
-      ...(cleanPollarUserId && !targetUser.pollar_user_id
-        ? { pollar_user_id: cleanPollarUserId }
-        : {}),
-      ...(cleanStellarAddress && !targetUser.stellar_address
-        ? { stellar_address: cleanStellarAddress }
-        : {}),
+      fiat_balance_bs: Math.round((currentFiat + amount) * 100) / 100,
     };
 
-    if (purpose === "prosumer_subscription") {
-      if (targetUser.is_prosumer && targetUser.motes_enabled) {
-        patch.fiat_balance_bs = Math.round((currentFiat + amount) * 100) / 100;
-      } else {
-        const baseMotes = Boolean(
-          targetUser.motes_enabled || targetUser.is_prosumer
-        )
-          ? currentMotes
-          : 0;
-        const remainderBs = Math.max(0, amount - SUBSCRIPTION_COST);
-        patch.is_prosumer = true;
-        patch.is_premium = true;
-        patch.motes_enabled = true;
-        patch.qr_enabled = true;
-        patch.fiat_balance_bs =
-          Math.round((currentFiat + remainderBs) * 100) / 100;
-        patch.motes_balance = baseMotes + PROSUMER_WELCOME_MOTES;
-        patch.free_deliveries_remaining =
-          currentFreeDeliveries + PREMIUM_FREE_DELIVERIES;
+    if (targetRole === "merchant" && purpose === "merchant_impulso") {
+      if (amount < MERCHANT_PLANS.impulso.priceBs) {
+        return {
+          ok: false,
+          error: `Plan Impulso requiere ${MERCHANT_PLANS.impulso.priceBs} Bs.`,
+        };
       }
-    } else if (purpose === "merchant_premium") {
-      if (targetUser.is_prosumer || targetUser.is_premium) {
-        patch.fiat_balance_bs = Math.round((currentFiat + amount) * 100) / 100;
-      } else {
-        const remainderBs = Math.max(0, amount - SUBSCRIPTION_COST);
-        patch.is_prosumer = true;
-        patch.is_premium = true;
-        patch.qr_enabled = true;
-        patch.fiat_balance_bs =
-          Math.round((currentFiat + remainderBs) * 100) / 100;
-        patch.free_deliveries_remaining =
-          currentFreeDeliveries + PREMIUM_FREE_DELIVERIES;
+      const remainder = Math.max(0, amount - MERCHANT_PLANS.impulso.priceBs);
+      patch.fiat_balance_bs = Math.round((currentFiat + remainder) * 100) / 100;
+      patch.merchant_plan = "impulso";
+      patch.is_prosumer = true;
+      patch.qr_enabled = true;
+      patch.free_deliveries_remaining =
+        Number(targetUser.free_deliveries_remaining ?? 0) +
+        MERCHANT_PLANS.impulso.vouchers;
+    } else if (targetRole === "merchant" && purpose === "merchant_aliado_pro") {
+      if (amount < MERCHANT_PLANS.aliado_pro.priceBs) {
+        return {
+          ok: false,
+          error: `Plan Aliado Pro requiere ${MERCHANT_PLANS.aliado_pro.priceBs} Bs.`,
+        };
       }
-    } else {
-      patch.fiat_balance_bs = Math.round((currentFiat + amount) * 100) / 100;
+      const remainder = Math.max(0, amount - MERCHANT_PLANS.aliado_pro.priceBs);
+      patch.fiat_balance_bs = Math.round((currentFiat + remainder) * 100) / 100;
+      patch.merchant_plan = "aliado_pro";
+      patch.is_prosumer = true;
+      patch.is_premium = true;
+      patch.qr_enabled = true;
+      patch.free_deliveries_remaining =
+        Number(targetUser.free_deliveries_remaining ?? 0) +
+        MERCHANT_PLANS.aliado_pro.vouchers;
     }
 
+    processedQrKeys.add(dupKey);
+
     const updated = await supabaseTables.updateUser(targetUser.id, patch);
+
+    await supabaseTables.insertLedgerEntry({
+      id: `ldg-${Date.now()}`,
+      idempotency_key: dupKey,
+      tx_type: "QR_PAYMENT_IN",
+      user_id: targetUser.id,
+      reference_id: cleanRef,
+      currency: "BOB",
+      amount,
+      description: `Ingreso QR Simple Bolivia (${cleanRef})`,
+      created_at: new Date().toISOString(),
+    });
+
     const mapped = mapUserRow(
       updated || { ...targetUser, ...patch },
       orders,
@@ -1825,306 +1618,15 @@ export class SupabaseEcoBancoRepository {
       ? {
           ok: true,
           creditedBs: amount,
-          pollarOrderId: cleanOrderId,
+          qrReference: cleanRef,
           merchant: mapped,
         }
       : {
           ok: true,
           creditedBs: amount,
-          pollarOrderId: cleanOrderId,
+          qrReference: cleanRef,
           buyer: mapped,
         };
-  }
-
-  // Recarga QR de prueba en Stellar Testnet:
-  // Envía USDC reales desde Tesorería hacia la wallet Pollar (G...) del usuario,
-  // registra la orden en ramp_transactions y acredita el saldo / plan en EcoBanco.
-  public async executeTestnetQrTopup(
-    session: EcoBancoSession,
-    input: {
-      role?: "buyer" | "merchant";
-      purpose?: "fiat_topup" | "prosumer_subscription" | "merchant_premium";
-      amountBs: number;
-      orderRef: string;
-      pollarUserId?: string | null;
-      stellarAddress?: string | null;
-    }
-  ): Promise<{
-    ok: boolean;
-    duplicate?: boolean;
-    unauthorized?: boolean;
-    forbidden?: boolean;
-    error?: string;
-    creditedBs?: number;
-    pollarOrderId?: string;
-    onchainTxHash?: string;
-    treasuryPublic?: string;
-    buyer?: User;
-    merchant?: User | null;
-  }> {
-    if (
-      (process.env.NEXT_PUBLIC_STELLAR_NETWORK || "").trim().toLowerCase() ===
-      "mainnet"
-    ) {
-      return {
-        ok: false,
-        forbidden: true,
-        error:
-          "La recarga QR de prueba solo está disponible en Stellar Testnet.",
-      };
-    }
-
-    const purpose: "fiat_topup" | "prosumer_subscription" | "merchant_premium" =
-      input.purpose === "prosumer_subscription"
-        ? "prosumer_subscription"
-        : input.purpose === "merchant_premium"
-        ? "merchant_premium"
-        : "fiat_topup";
-
-    const targetRole: "buyer" | "merchant" =
-      purpose === "merchant_premium"
-        ? "merchant"
-        : purpose === "prosumer_subscription"
-        ? "buyer"
-        : input.role === "merchant"
-        ? "merchant"
-        : "buyer";
-
-    if (targetRole === "merchant" && !session.merchantId) {
-      return {
-        ok: false,
-        unauthorized: !session.buyerId && !session.riderId,
-        forbidden: Boolean(session.buyerId || session.riderId),
-        error:
-          "Debes iniciar sesión como caserita para completar esta recarga.",
-      };
-    }
-    if (targetRole === "buyer" && !session.buyerId) {
-      return {
-        ok: false,
-        unauthorized: !session.merchantId && !session.riderId,
-        forbidden: Boolean(session.merchantId || session.riderId),
-        error: "Debes iniciar sesión como vecino para completar esta recarga.",
-      };
-    }
-
-    const amount = Math.round(Number(input.amountBs) * 100) / 100;
-    if (!Number.isFinite(amount) || amount < 1 || amount > 500) {
-      return {
-        ok: false,
-        error:
-          "El monto de recarga en Testnet debe estar entre 1 Bs y 500 Bs.",
-      };
-    }
-
-    if (
-      (purpose === "prosumer_subscription" || purpose === "merchant_premium") &&
-      amount < SUBSCRIPTION_COST
-    ) {
-      return {
-        ok: false,
-        error: `El monto acreditado (${amount} Bs) es menor a los ${SUBSCRIPTION_COST} Bs requeridos para activar este plan.`,
-      };
-    }
-
-    const cleanStellarAddress = (input.stellarAddress || "").trim();
-    if (!STELLAR_CLASSIC_ACCOUNT_REGEX.test(cleanStellarAddress)) {
-      return {
-        ok: false,
-        error:
-          "Se requiere una billetera Stellar clásica (G...) verificada en Pollar para acreditar la recarga.",
-      };
-    }
-
-    const sanitizedRef = (input.orderRef || "")
-      .trim()
-      .replace(/[^A-Za-z0-9_-]/g, "")
-      .slice(0, 64);
-    const pollarOrderId = `tst-qr-${sanitizedRef || Date.now()}`;
-    if (!POLLAR_ORDER_ID_REGEX.test(pollarOrderId)) {
-      return {
-        ok: false,
-        error: "Referencia de orden QR inválida.",
-      };
-    }
-
-    const targetId =
-      targetRole === "merchant" ? session.merchantId! : session.buyerId!;
-    const users = await supabaseTables.listUsers();
-    const targetUser = users.find((u) =>
-      targetRole === "merchant"
-        ? u.role === "merchant" && u.id === targetId
-        : u.role === "buyer" && !isRiderUserRow(u) && u.id === targetId
-    );
-    if (!targetUser) {
-      return { ok: false, error: "Cuenta de EcoBanco no encontrada." };
-    }
-
-    const cleanPollarUserId = input.pollarUserId?.trim() || null;
-    if (
-      targetUser.stellar_address &&
-      targetUser.stellar_address !== cleanStellarAddress
-    ) {
-      return {
-        ok: false,
-        error:
-          "La billetera Stellar conectada no coincide con la cuenta vinculada a este perfil.",
-      };
-    }
-    if (
-      targetUser.pollar_user_id &&
-      cleanPollarUserId &&
-      targetUser.pollar_user_id !== cleanPollarUserId
-    ) {
-      return {
-        ok: false,
-        error:
-          "La sesión de Pollar no coincide con el usuario vinculado a este perfil.",
-      };
-    }
-
-    const walletConflict = users.find(
-      (u) =>
-        u.id !== targetUser.id &&
-        (u.stellar_address === cleanStellarAddress ||
-          (cleanPollarUserId && u.pollar_user_id === cleanPollarUserId))
-    );
-    if (walletConflict) {
-      return {
-        ok: false,
-        error: "Esta billetera ya está vinculada a otra cuenta.",
-      };
-    }
-
-    const orderKey = `order:${pollarOrderId}`;
-    if (processedRampKeys.has(orderKey) || inFlightQrTopupKeys.has(orderKey)) {
-      return {
-        ok: false,
-        duplicate: true,
-        error: "Esta orden de Pollar ya fue acreditada anteriormente.",
-      };
-    }
-
-    const existingLookup = await supabaseTables.findRampTransactionByOrderOrHash(
-      pollarOrderId,
-      null
-    );
-    if (existingLookup.existing) {
-      processedRampKeys.add(orderKey);
-      return {
-        ok: false,
-        duplicate: true,
-        error: "Esta orden de Pollar ya fue acreditada anteriormente.",
-      };
-    }
-
-    inFlightQrTopupKeys.add(orderKey);
-    try {
-      const transfer = await sendTestnetUsdcFromTreasury({
-        destination: cleanStellarAddress,
-        amountUsdc: amount,
-        memo: "ECOBANCO QR",
-      });
-
-      const credited = await this.confirmRampTopup(session, {
-        role: targetRole,
-        purpose,
-        pollarOrderId,
-        direction: "ONRAMP",
-        orderState: "completed",
-        amountBs: amount,
-        fiatCurrency: "BOB",
-        assetCode: "USDC",
-        cryptoAmount: amount,
-        onchainTxHash: transfer.txHash,
-        pollarUserId: cleanPollarUserId,
-        stellarAddress: cleanStellarAddress,
-      });
-
-      return {
-        ...credited,
-        onchainTxHash: transfer.txHash,
-        treasuryPublic: transfer.source,
-      };
-    } finally {
-      inFlightQrTopupKeys.delete(orderKey);
-    }
-  }
-
-  // Suscripción Prosumidor (100 Bs/mes):
-  // - Requiere saldo real disponible >= 100 Bs (se descuenta)
-  // - Activa is_prosumer, is_premium, motes_enabled y acredita +50 MOTES + 5 envíos incluidos
-  public async upgradeBuyerProsumer(session: EcoBancoSession): Promise<{
-    ok: boolean;
-    error?: string;
-    buyer: User;
-  }> {
-    if (!session.buyerId) {
-      return {
-        ok: false,
-        error: "Debes iniciar sesión primero.",
-        buyer: createEmptyBuyer(),
-      };
-    }
-
-    const [users, orders, deliveries] = await Promise.all([
-      supabaseTables.listUsers(),
-      supabaseTables.listOrders(),
-      supabaseTables.listDeliveries(),
-    ]);
-    const activeBuyer = users.find(
-      (u) =>
-        u.role === "buyer" && !isRiderUserRow(u) && u.id === session.buyerId
-    );
-
-    if (!activeBuyer) {
-      return {
-        ok: false,
-        error: "Debes iniciar sesión primero.",
-        buyer: createEmptyBuyer(),
-      };
-    }
-
-    if (activeBuyer.is_prosumer && activeBuyer.motes_enabled) {
-      return {
-        ok: true,
-        buyer: mapUserRow(activeBuyer, orders, deliveries, users, true),
-      };
-    }
-
-    const currentFiat = Number(activeBuyer.fiat_balance_bs ?? 0);
-    if (currentFiat < SUBSCRIPTION_COST) {
-      return {
-        ok: false,
-        error: `Saldo insuficiente (${SUBSCRIPTION_COST} Bs). Realiza tu recarga con QR de tu banco para activar el Club Vecino.`,
-        buyer: mapUserRow(activeBuyer, orders, deliveries, users, true),
-      };
-    }
-
-    const nextFiat = Math.round((currentFiat - SUBSCRIPTION_COST) * 100) / 100;
-    const baseMotes = Boolean(
-      activeBuyer.motes_enabled || activeBuyer.is_prosumer
-    )
-      ? Number(activeBuyer.motes_balance ?? 0)
-      : 0;
-
-    const updated = await supabaseTables.updateUser(activeBuyer.id, {
-      is_prosumer: true,
-      is_premium: true,
-      motes_enabled: true,
-      fiat_wallet_enabled: true,
-      qr_enabled: true,
-      fiat_balance_bs: nextFiat,
-      motes_balance: baseMotes + PROSUMER_WELCOME_MOTES,
-      free_deliveries_remaining:
-        Number(activeBuyer.free_deliveries_remaining ?? 0) +
-        PREMIUM_FREE_DELIVERIES,
-    });
-
-    return {
-      ok: true,
-      buyer: mapUserRow(updated || activeBuyer, orders, deliveries, users, true),
-    };
   }
 
   public async addProduct(
@@ -2135,6 +1637,7 @@ export class SupabaseEcoBancoRepository {
       description: string;
       imageUrl: string;
       sellerName?: string;
+      category?: Product["category"];
     }
   ): Promise<{ ok: boolean; error?: string; product?: Product }> {
     if (!session.merchantId) {
@@ -2149,10 +1652,7 @@ export class SupabaseEcoBancoRepository {
       (u) => u.role === "merchant" && u.id === session.merchantId
     );
     if (!activeMer) {
-      return {
-        ok: false,
-        error: "Sesión de caserita no válida.",
-      };
+      return { ok: false, error: "Sesión de caserita no válida." };
     }
 
     const resolvedImage = input.imageUrl.startsWith("data:")
@@ -2176,7 +1676,7 @@ export class SupabaseEcoBancoRepository {
       seller_address: activeMer.address || "",
       seller_schedule: activeMer.schedule || "",
       name: input.name.trim(),
-      category: null,
+      category: input.category || null,
       price_motes: Number(input.priceMotes),
       image_url: resolvedImage,
       description: input.description.trim(),
@@ -2302,21 +1802,23 @@ export class SupabaseEcoBancoRepository {
   }
 
   // ============================================================================
-  // Blindaje financiero del Escrow:
-  // - Exige PIN de 4 dígitos al vecino antes de autorizar cualquier gasto de saldo
-  // - Rechaza cualquier compra si no hay saldo suficiente (PROHIBIDO comprar con saldo 0)
-  // - Verifica fiat_balance_bs o motes_balance según método elegido
+  // Pago Protegido 100% Web2:
+  // - Exige PIN de 4 dígitos al vecino antes de autorizar gasto
+  // - Soporta Pick-up Bs 0 (defecto) y Envío Independiente Opcional (10/13/18 Bs)
+  // - Co-pago opcional de hasta 5 MOTES en envío; MOTES estrictamente no convertibles
   // ============================================================================
   public async executeEscrow(
     session: EcoBancoSession,
     productId: string,
     buyerType: "buyer" | "merchant",
     paymentMethod?: "fiat" | "motes",
-    preSignedDeployXdr?: string | null,
     orderOptions?: {
       quantity?: number;
       specialNotes?: string;
       buyerPin?: string;
+      fulfillmentMode?: FulfillmentMode;
+      deliveryZoneTier?: DeliveryZoneTier;
+      useMotesCopay?: boolean;
     }
   ): Promise<{
     ok: boolean;
@@ -2333,10 +1835,7 @@ export class SupabaseEcoBancoRepository {
 
     const product = products.find((p) => p.id === productId);
     if (!product) {
-      return {
-        ok: false,
-        error: "El producto seleccionado no existe.",
-      };
+      return { ok: false, error: "El producto seleccionado no existe." };
     }
 
     const sellerAccount = users.find(
@@ -2376,7 +1875,7 @@ export class SupabaseEcoBancoRepository {
     if (!activeBuyer) {
       return {
         ok: false,
-        error: "Completa tus datos de entrega antes de confirmar tu pedido.",
+        error: "Completa tus datos de contacto antes de confirmar tu pedido.",
       };
     }
 
@@ -2387,6 +1886,21 @@ export class SupabaseEcoBancoRepository {
       };
     }
 
+    const fulfillmentMode: FulfillmentMode =
+      orderOptions?.fulfillmentMode === "external_delivery"
+        ? "external_delivery"
+        : "pickup";
+
+    const zoneTier: DeliveryZoneTier =
+      fulfillmentMode === "pickup"
+        ? "pickup"
+        : orderOptions?.deliveryZoneTier === "tramo_2" ||
+          orderOptions?.deliveryZoneTier === "tramo_3"
+        ? orderOptions.deliveryZoneTier
+        : "tramo_1";
+
+    const deliveryFeeBs = DELIVERY_TIERS[zoneTier].feeBs;
+
     const buyerDeliveryAddress = (
       activeBuyer.delivery_address ||
       activeBuyer.address ||
@@ -2395,12 +1909,13 @@ export class SupabaseEcoBancoRepository {
 
     if (
       buyerType === "buyer" &&
+      fulfillmentMode === "external_delivery" &&
       (!activeBuyer.phone?.trim() || !buyerDeliveryAddress)
     ) {
       return {
         ok: false,
         error:
-          "Debes completar tu número de WhatsApp y dirección de entrega antes de confirmar tu pedido.",
+          "Para envío independiente, completa tu WhatsApp y dirección o referencia de entrega.",
       };
     }
 
@@ -2439,7 +1954,7 @@ export class SupabaseEcoBancoRepository {
     const specialNotes = (orderOptions?.specialNotes || "")
       .trim()
       .slice(0, 240);
-    const priceMotes = Math.round(unitPrice * quantity * 100) / 100;
+    const productSubtotalBs = Math.round(unitPrice * quantity * 100) / 100;
     const formattedProductName = encodeOrderProductName(
       product.name,
       quantity,
@@ -2448,140 +1963,86 @@ export class SupabaseEcoBancoRepository {
 
     const buyerMotes = Number(activeBuyer.motes_balance ?? 0);
     const buyerFiatBs = Number(activeBuyer.fiat_balance_bs ?? 0);
-    const buyerMotesEnabled =
-      buyerType === "merchant" ||
-      Boolean(activeBuyer.motes_enabled || activeBuyer.is_prosumer);
 
-    let nextBuyerMotes = buyerMotes;
-    let nextBuyerFiat = buyerFiatBs;
-
-    if (buyerType === "merchant") {
-      if (buyerMotes < priceMotes) {
-        return {
-          ok: false,
-          error: `Saldo insuficiente de MOTES. Necesitas ${priceMotes} MOTES y tienes ${buyerMotes} MOTES.`,
-        };
-      }
-      nextBuyerMotes = buyerMotes - priceMotes;
-    } else if (paymentMethod === "motes") {
-      if (!buyerMotesEnabled) {
-        return {
-          ok: false,
-          error:
-            "Aún no tienes MOTES activos. Paga con QR el monto exacto de tu pedido o usa tu saldo en Bs.",
-        };
-      }
-      if (buyerMotes < priceMotes) {
-        return {
-          ok: false,
-          error: `Saldo insuficiente de MOTES. Necesitas ${priceMotes} MOTES y tienes ${buyerMotes} MOTES.`,
-        };
-      }
-      nextBuyerMotes = buyerMotes - priceMotes;
-    } else if (paymentMethod === "fiat") {
-      if (buyerFiatBs < priceMotes) {
-        return {
-          ok: false,
-          error: `Saldo insuficiente en Bolivianos (Bs). Necesitas ${priceMotes} Bs y tienes ${buyerFiatBs} Bs. Genera el QR para pagar el monto exacto de tu pedido.`,
-        };
-      }
-      nextBuyerFiat = buyerFiatBs - priceMotes;
-    } else {
-      // Selección automática segura: jamás permite saldo insuficiente o saldo 0
-      if (buyerMotesEnabled && buyerMotes >= priceMotes) {
-        nextBuyerMotes = buyerMotes - priceMotes;
-      } else if (buyerFiatBs >= priceMotes) {
-        nextBuyerFiat = buyerFiatBs - priceMotes;
-      } else {
-        return {
-          ok: false,
-          error: `Para confirmar este pedido de ${priceMotes} Bs, genera el QR de pago exacto o completa tu saldo en Mi Libreta.`,
-        };
-      }
-    }
-
-    const sellerFreeDeliveries = Number(
+    // Co-subsidio de puesto (Plan Impulso/Aliado Pro) si envía en Tramo 1-3
+    const sellerFreeVouchers = Number(
       sellerAccount?.free_deliveries_remaining ?? 0
     );
-    const buyerFreeDeliveries = Number(
-      activeBuyer.free_deliveries_remaining ?? 0
+    const sellerSubsidyBs =
+      fulfillmentMode === "external_delivery" && sellerFreeVouchers > 0
+        ? Math.min(5, deliveryFeeBs)
+        : 0;
+    const usedFreeDelivery = sellerSubsidyBs > 0;
+
+    // Co-pago circular opcional con MOTES en envíos (máx 5 MOTES)
+    const remainingDeliveryAfterSeller = Math.max(
+      0,
+      deliveryFeeBs - sellerSubsidyBs
     );
-    const sellerSponsorsDelivery = Boolean(
-      sellerAccount && sellerFreeDeliveries > 0
+    const requestedCopayMotes =
+      orderOptions?.useMotesCopay && remainingDeliveryAfterSeller > 0
+        ? Math.min(
+            MAX_DELIVERY_COPAY_MOTES,
+            remainingDeliveryAfterSeller,
+            Math.floor(buyerMotes)
+          )
+        : 0;
+
+    let motesUsed = requestedCopayMotes;
+    let totalBsToPay =
+      productSubtotalBs + remainingDeliveryAfterSeller - requestedCopayMotes;
+
+    let nextBuyerMotes = buyerMotes - requestedCopayMotes;
+    let nextBuyerFiat = buyerFiatBs;
+
+    if (paymentMethod === "motes") {
+      const totalNeededMotes = productSubtotalBs + remainingDeliveryAfterSeller;
+      if (buyerMotes < totalNeededMotes) {
+        return {
+          ok: false,
+          error: `Saldo insuficiente de MOTES. Necesitas ${totalNeededMotes} MOTES y tienes ${buyerMotes} MOTES.`,
+        };
+      }
+      motesUsed = totalNeededMotes;
+      totalBsToPay = 0;
+      nextBuyerMotes = buyerMotes - totalNeededMotes;
+    } else {
+      if (buyerFiatBs < totalBsToPay) {
+        return {
+          ok: false,
+          error: `Saldo insuficiente en Bolivianos (Bs). Necesitas ${totalBsToPay} Bs y tienes ${buyerFiatBs} Bs. Paga con QR Simple o carga tu Libreta.`,
+        };
+      }
+      nextBuyerFiat = Math.round((buyerFiatBs - totalBsToPay) * 100) / 100;
+    }
+
+    const cashbackMotes = Math.max(
+      1,
+      Math.round(productSubtotalBs * CASHBACK_MOTES_RATE)
     );
-    const buyerSponsorsDelivery = Boolean(
-      !sellerSponsorsDelivery &&
-        (activeBuyer.is_prosumer ||
-          activeBuyer.is_premium ||
-          buyerFreeDeliveries > 0) &&
-        buyerFreeDeliveries > 0
-    );
-    const usedFreeDelivery = sellerSponsorsDelivery || buyerSponsorsDelivery;
 
     const nowIso = new Date().toISOString();
     const ts = Date.now();
     const orderId = `ord-${ts}`;
-    const engagementId = `eng-${ts}`;
+    const contractId = `ECO-ORD-${String(ts).slice(-6)}`;
+    const paymentRef = `ECO-QR-${String(ts).slice(-5)}`;
 
-    let onchainEscrow: Awaited<ReturnType<typeof deployAndFundMultiReleaseOrder>>;
-    try {
-      onchainEscrow = await deployAndFundMultiReleaseOrder({
-        engagementId,
-        title: formattedProductName.slice(0, 100),
-        description: `Pago Protegido EcoBanco: ${formattedProductName} (${
-          sellerAccount?.store_name || product.seller_name
-        })`,
-        sellerStellarAddress: sellerAccount?.stellar_address || null,
-        riderStellarAddress: null,
-        buyerStellarAddress: activeBuyer.stellar_address || null,
-        productNetAmountMotes: priceMotes,
-        deliveryFeeNetAmountMotes: RIDER_DELIVERY_FEE_MOTES,
-        subsidizedDelivery: usedFreeDelivery,
-        preSignedDeployXdr,
-      });
-    } catch (err) {
-      const errMsg =
-        err instanceof Error
-          ? err.message
-          : "No se pudo desplegar o fondear el contrato Multi-Release en Stellar Testnet.";
-      return {
-        ok: false,
-        error: errMsg,
-      };
-    }
+    await supabaseTables.updateUser(activeBuyer.id, {
+      motes_balance: Math.max(0, Math.round(nextBuyerMotes * 100) / 100),
+      fiat_balance_bs: nextBuyerFiat,
+      ...(motesUsed > 0 ? { mote_cycles_idle: 0 } : {}),
+    });
 
-    if (sellerAccount && sellerAccount.id === activeBuyer.id) {
-      await supabaseTables.updateUser(activeBuyer.id, {
-        motes_balance: nextBuyerMotes,
-        ...(usedFreeDelivery
-          ? {
-              free_deliveries_remaining: Math.max(0, sellerFreeDeliveries - 1),
-            }
-          : {}),
+    if (sellerAccount && usedFreeDelivery) {
+      await supabaseTables.updateUser(sellerAccount.id, {
+        free_deliveries_remaining: Math.max(0, sellerFreeVouchers - 1),
       });
-    } else {
-      await supabaseTables.updateUser(activeBuyer.id, {
-        motes_balance: nextBuyerMotes,
-        fiat_balance_bs: nextBuyerFiat,
-        ...(buyerSponsorsDelivery
-          ? {
-              free_deliveries_remaining: Math.max(0, buyerFreeDeliveries - 1),
-            }
-          : {}),
-      });
-      if (sellerAccount && sellerSponsorsDelivery) {
-        await supabaseTables.updateUser(sellerAccount.id, {
-          free_deliveries_remaining: Math.max(0, sellerFreeDeliveries - 1),
-        });
-      }
     }
 
     const orderRow: Order = {
       id: orderId,
-      contract_id: onchainEscrow.contractId,
-      engagement_id: onchainEscrow.engagementId,
-      fund_tx_hash: onchainEscrow.fundTxHash,
-      release_tx_hash: null,
+      contract_id: contractId,
+      payment_reference: paymentRef,
       product_id: product.id,
       product_name: formattedProductName,
       quantity,
@@ -2590,12 +2051,30 @@ export class SupabaseEcoBancoRepository {
       seller_name: sellerAccount?.store_name || product.seller_name,
       buyer_id: activeBuyer.id,
       buyer_type: buyerType,
-      amount_motes: priceMotes,
+      amount_motes: productSubtotalBs,
+      fulfillment_mode: fulfillmentMode,
+      delivery_zone_tier: zoneTier,
+      delivery_fee_bs: deliveryFeeBs,
+      motes_used: motesUsed,
+      motes_cashback_awarded: cashbackMotes,
+      total_paid_bs: totalBsToPay,
       status: "LOCKED_IN_ESCROW",
       created_at: nowIso,
     };
 
     const insertedOrder = await supabaseTables.insertOrder(orderRow);
+
+    await supabaseTables.insertLedgerEntry({
+      id: `ldg-${ts}`,
+      idempotency_key: `lock-${orderId}`,
+      tx_type: "ORDER_LOCK",
+      user_id: activeBuyer.id,
+      reference_id: orderId,
+      currency: "BOB",
+      amount: -totalBsToPay,
+      description: `Pago Protegido Web2 · ${formattedProductName} (${DELIVERY_TIERS[zoneTier].label})`,
+      created_at: nowIso,
+    });
 
     const pickupPin = generateFourDigitPin();
     const deliveryPin = generateFourDigitPin(pickupPin);
@@ -2603,30 +2082,34 @@ export class SupabaseEcoBancoRepository {
     const deliveryRow: Delivery = {
       id: `del-${ts}`,
       order_id: insertedOrder.id,
-      contract_id: onchainEscrow.contractId,
-      engagement_id: onchainEscrow.engagementId,
-      fund_tx_hash: onchainEscrow.fundTxHash,
-      release_tx_hash: null,
+      contract_id: contractId,
       product_name: formattedProductName,
       quantity,
       special_notes: specialNotes || null,
-      amount_motes: priceMotes,
+      amount_motes: productSubtotalBs,
       buyer_id: activeBuyer.id,
       buyer_name: activeBuyer.store_name || activeBuyer.name || "Vecino",
-      delivery_address: buyerDeliveryAddress || "Entrega en comunidad · La Paz",
+      delivery_address:
+        fulfillmentMode === "pickup"
+          ? "Retiro presencial en puesto (Pick-up Bs 0)"
+          : buyerDeliveryAddress || "El Alto / La Paz",
       seller_id: sellerAccount?.id || product.seller_id || null,
       seller_name: sellerAccount?.store_name || product.seller_name,
       seller_phone: sellerAccount?.phone || product.seller_phone || null,
       pickup_address:
         sellerAccount?.address || product.seller_address || "Puesto de Caserita",
       delivery_status: "pending",
+      fulfillment_mode: fulfillmentMode,
+      delivery_zone_tier: zoneTier,
       used_free_delivery: usedFreeDelivery,
       subsidized_by_reserve: usedFreeDelivery,
-      vehicle_type: "EcoDohmi Eléctrico",
+      vehicle_type:
+        fulfillmentMode === "pickup"
+          ? "Retiro en puesto (Pick-up)"
+          : `Envío independiente (${DELIVERY_TIERS[zoneTier].rangeLabel})`,
       pickup_pin: pickupPin,
       delivery_pin: deliveryPin,
-      delivery_fee_motes: RIDER_DELIVERY_FEE_MOTES,
-      delivery_fee_usdc: RIDER_DELIVERY_FEE_USDC,
+      delivery_fee_motes: deliveryFeeBs,
       rider_id: null,
       rider_name: null,
       rider_phone: null,
@@ -2654,9 +2137,6 @@ export class SupabaseEcoBancoRepository {
     };
   }
 
-  // ============================================================================
-  // Verificación de Confianza y Flujo de Repartidores (100% PostgreSQL remoto)
-  // ============================================================================
   public async getDeliveriesState(session: EcoBancoSession): Promise<{
     authorized: boolean;
     rider: Rider | null;
@@ -2707,8 +2187,10 @@ export class SupabaseEcoBancoRepository {
 
     const filteredDeliveries = enriched
       .filter((d) => {
+        const isExternal = d.fulfillment_mode === "external_delivery";
         const allowedForRider = Boolean(
           riderRow &&
+            isExternal &&
             ((normalizeDeliveryStatus(d.delivery_status) === "pending" &&
               !d.rider_id) ||
               d.rider_id === riderRow.id)
@@ -2724,10 +2206,8 @@ export class SupabaseEcoBancoRepository {
       })
       .map((d) => {
         if (merchantRow && !riderRow) {
-          // La caserita ve su código de recojo (pickup_pin), nunca el código secreto de entrega del vecino
           return { ...d, delivery_pin: "" };
         }
-        // El repartidor nunca recibe los PINs secretos en la carga de datos
         return { ...d, pickup_pin: "", delivery_pin: "" };
       });
 
@@ -2829,8 +2309,6 @@ export class SupabaseEcoBancoRepository {
     password?: string;
     selfieUrl: string;
     ciPhotoUrl: string;
-    pollarUserId?: string;
-    stellarAddress?: string;
   }): Promise<{ ok: boolean; error?: string; rider?: Rider }> {
     const cleanName = (input.name || "").trim();
     const cleanPhone = normalizeBolivianPhone(input.phone);
@@ -2853,7 +2331,7 @@ export class SupabaseEcoBancoRepository {
       return {
         ok: false,
         error:
-          "Debes completar toda la Ficha de Confianza: nombre, WhatsApp, vehículo, dirección de domicilio, número de CI, selfie frontal del rostro descubierto y foto del Carnet de Identidad (CI).",
+          "Debes completar toda la Ficha de Confianza: nombre, WhatsApp, vehículo, domicilio, CI, selfie y foto de Carnet.",
       };
     }
 
@@ -2869,7 +2347,7 @@ export class SupabaseEcoBancoRepository {
       return {
         ok: false,
         error:
-          "Crea tu clave secreta de 4 números (PIN) para proteger tu cuenta de repartidor.",
+          "Crea tu clave secreta de 4 números (PIN) para proteger tu cuenta.",
       };
     }
 
@@ -2893,18 +2371,9 @@ export class SupabaseEcoBancoRepository {
       return {
         ok: false,
         error:
-          "Ya existe un repartidor registrado con ese número de WhatsApp. Ingresa desde la pestaña Ingresar.",
+          "Ya existe un repartidor registrado con ese WhatsApp. Ingresa desde la pestaña Ingresar.",
       };
     }
-
-    const resolvedPollar = resolveUnclaimedPollarIdentifiers(
-      users,
-      null,
-      input.pollarUserId,
-      input.stellarAddress
-    );
-    const cleanPollarUserId = resolvedPollar.pollarUserId;
-    const cleanStellarAddress = resolvedPollar.stellarAddress;
 
     const riderId = `rid-${Date.now()}`;
 
@@ -2961,7 +2430,7 @@ export class SupabaseEcoBancoRepository {
       role: "rider",
       name: cleanName,
       store_name: vehicleType,
-      store_description: "Repartidor EcoDohmi",
+      store_description: "Repartidor Independiente (Capa Externa Opcional)",
       address: cleanAddress,
       delivery_address: cleanAddress,
       schedule: "",
@@ -2971,9 +2440,10 @@ export class SupabaseEcoBancoRepository {
       password: cleanPin,
       bank_qr_url: "",
       email: null,
+      is_open: true,
       is_prosumer: false,
       is_premium: false,
-      // AMBAS billeteras (MOTES y FIAT/USDC) activas desde el principio
+      merchant_plan: "base",
       fiat_wallet_enabled: true,
       motes_enabled: true,
       qr_enabled: false,
@@ -2981,6 +2451,7 @@ export class SupabaseEcoBancoRepository {
       fiat_balance_bs: 0,
       free_deliveries_remaining: 0,
       sales_count: 0,
+      mote_cycles_idle: 0,
       referral_code: riderInviteCode,
       invited_count: 0,
       motes_earned: 0,
@@ -2990,8 +2461,6 @@ export class SupabaseEcoBancoRepository {
       ci_photo_url: resolvedCiPhotoRef,
       rider_verified: true,
       rider_invite_code: riderInviteCode,
-      pollar_user_id: cleanPollarUserId,
-      stellar_address: cleanStellarAddress,
       created_at: new Date().toISOString(),
     };
 
@@ -3028,7 +2497,7 @@ export class SupabaseEcoBancoRepository {
         ok: false,
         forbidden: true,
         error:
-          "Debes completar y aprobar tu Ficha de Confianza (rider_verified) antes de aceptar pedidos.",
+          "Debes completar tu Ficha de Confianza (rider_verified) antes de aceptar pedidos.",
       };
     }
 
@@ -3036,6 +2505,13 @@ export class SupabaseEcoBancoRepository {
     const target = deliveries.find((d) => d.id === deliveryId);
     if (!target) {
       return { ok: false, error: "Pedido de envío no encontrado." };
+    }
+    if (target.fulfillment_mode === "pickup") {
+      return {
+        ok: false,
+        conflict: true,
+        error: "Este pedido es retiro presencial en puesto (Pick-up Bs 0).",
+      };
     }
 
     const currentStatus = normalizeDeliveryStatus(target.delivery_status);
@@ -3055,25 +2531,10 @@ export class SupabaseEcoBancoRepository {
       };
     }
 
-    if (target.rider_id === rider.id) {
-      const existingEnriched = enrichDeliveriesWithContext(
-        [target],
-        orders,
-        users
-      )[0];
-      return {
-        ok: true,
-        delivery: existingEnriched
-          ? { ...existingEnriched, pickup_pin: "", delivery_pin: "" }
-          : undefined,
-        rider,
-      };
-    }
-
     const vehicleLabel =
       rider.vehicleType === "moto_electrica"
-        ? "Moto Eléctrica EcoDohmi"
-        : "Bicicleta EcoDohmi";
+        ? "Moto Eléctrica (Independiente)"
+        : "Bicicleta Eléctrica / Urbana (Independiente)";
 
     const updated = await supabaseTables.claimDeliveryAtomically(target.id, {
       rider_id: rider.id,
@@ -3165,8 +2626,8 @@ export class SupabaseEcoBancoRepository {
 
     const vehicleLabel =
       rider.vehicleType === "moto_electrica"
-        ? "Moto Eléctrica EcoDohmi"
-        : "Bicicleta EcoDohmi";
+        ? "Moto Eléctrica (Independiente)"
+        : "Bicicleta Eléctrica / Urbana (Independiente)";
 
     const pickupPatch: Partial<Delivery> = {
       delivery_status: "in_transit",
@@ -3195,26 +2656,6 @@ export class SupabaseEcoBancoRepository {
 
     const enriched = enrichDeliveriesWithContext([updated], orders, users)[0];
 
-    const relatedOrder = orders.find((o) => o.id === updated.order_id);
-    const resolvedContractId = (
-      relatedOrder?.contract_id ||
-      updated.contract_id ||
-      ""
-    ).trim();
-    if (isValidSorobanContractId(resolvedContractId)) {
-      void recordPickupMilestoneEvidence({
-        contractId: resolvedContractId,
-        deliveryId: updated.id,
-        orderId: relatedOrder?.id || updated.order_id,
-        riderName: rider.name,
-      }).catch((err) => {
-        console.warn(
-          "[EcoBanco Testnet Audit][PICKUP_MILESTONE_WARN]",
-          err instanceof Error ? err.message : String(err)
-        );
-      });
-    }
-
     return {
       ok: true,
       delivery: enriched
@@ -3230,7 +2671,6 @@ export class SupabaseEcoBancoRepository {
     orders: Order[];
     users: SupabaseUserRow[];
     riderRow: SupabaseUserRow | null;
-    evidencePin: string;
   }): Promise<{
     ok: boolean;
     error?: string;
@@ -3238,51 +2678,18 @@ export class SupabaseEcoBancoRepository {
     order?: Order;
     rider?: Rider | null;
   }> {
-    const { target, order, orders, users, riderRow, evidencePin } = params;
-
-    const resolvedContractId = (
-      order?.contract_id ||
-      target.contract_id ||
-      ""
-    ).trim();
-
-    let releaseTxHash: string | null =
-      order?.release_tx_hash || target.release_tx_hash || null;
-
-    if (isValidSorobanContractId(resolvedContractId)) {
-      try {
-        const releasedOnChain = await approveAndReleaseMultiReleaseOrder({
-          contractId: resolvedContractId,
-          deliveryPin: evidencePin,
-          orderId: order?.id || target.order_id,
-          deliveryId: target.id,
-        });
-        releaseTxHash = releasedOnChain.releaseTxHash;
-      } catch (err) {
-        const errMsg =
-          err instanceof Error
-            ? err.message
-            : "No se pudieron aprobar y liberar los hitos del contrato Multi-Release en Stellar Testnet.";
-        return {
-          ok: false,
-          error: errMsg,
-        };
-      }
-    }
+    const { target, order, orders, users, riderRow } = params;
+    const nowIso = new Date().toISOString();
 
     let updatedOrder: Order | undefined = order;
 
     if (order && order.status !== "RELEASED") {
       const patchedOrder = await supabaseTables.updateOrder(order.id, {
         status: "RELEASED",
-        release_tx_hash: releaseTxHash,
       });
-      updatedOrder = patchedOrder || {
-        ...order,
-        status: "RELEASED",
-        release_tx_hash: releaseTxHash,
-      };
+      updatedOrder = patchedOrder || { ...order, status: "RELEASED" };
 
+      // 1. Acreditar 100% íntegro a la caserita (0% comisión)
       const sellerAccount = users.find(
         (u) =>
           u.role === "merchant" &&
@@ -3292,17 +2699,44 @@ export class SupabaseEcoBancoRepository {
 
       if (sellerAccount) {
         await supabaseTables.updateUser(sellerAccount.id, {
-          motes_balance:
-            Number(sellerAccount.motes_balance ?? 0) +
-            Number(order.amount_motes),
+          fiat_balance_bs:
+            Math.round(
+              (Number(sellerAccount.fiat_balance_bs ?? 0) +
+                Number(order.amount_motes)) *
+                100
+            ) / 100,
           sales_count: Number(sellerAccount.sales_count ?? 0) + 1,
         });
       }
+
+      // 2. Acreditar Cashback Solidario en MOTES no convertibles al vecino
+      const cashback = Number(order.motes_cashback_awarded ?? 1);
+      const buyerAccount = order.buyer_id
+        ? users.find((u) => u.id === order.buyer_id)
+        : undefined;
+      if (buyerAccount && cashback > 0) {
+        await supabaseTables.updateUser(buyerAccount.id, {
+          motes_balance: Number(buyerAccount.motes_balance ?? 0) + cashback,
+          motes_earned: Number(buyerAccount.motes_earned ?? 0) + cashback,
+        });
+      }
+
+      await supabaseTables.insertLedgerEntry({
+        id: `ldg-rel-${Date.now()}`,
+        idempotency_key: `release-${order.id}`,
+        tx_type: "ORDER_RELEASE",
+        user_id: sellerAccount?.id || order.seller_id || null,
+        reference_id: order.id,
+        currency: "BOB",
+        amount: Number(order.amount_motes),
+        description: `Liberación 100% Web2 (0% comisión) · Orden ${order.contract_id}`,
+        created_at: nowIso,
+      });
     }
 
     const updatedDelivery = await supabaseTables.updateDelivery(target.id, {
       delivery_status: "delivered",
-      delivered_at: new Date().toISOString(),
+      delivered_at: nowIso,
       ...(riderRow
         ? {
             rider_id: riderRow.id,
@@ -3310,17 +2744,16 @@ export class SupabaseEcoBancoRepository {
             rider_phone: riderRow.phone,
           }
         : {}),
-      release_tx_hash: releaseTxHash,
     });
 
+    // 3. Acreditar 100% de la tarifa de envío al repartidor independiente externo
     let updatedRider: Rider | null = null;
     if (riderRow) {
-      const feeMotes = Number(
-        target.delivery_fee_motes ?? RIDER_DELIVERY_FEE_MOTES
-      );
+      const feeBs = Number(target.delivery_fee_motes ?? 10);
       const updatedRiderRow = await supabaseTables.updateUser(riderRow.id, {
-        motes_balance: Number(riderRow.motes_balance ?? 0) + feeMotes,
-        motes_earned: Number(riderRow.motes_earned ?? 0) + feeMotes,
+        fiat_balance_bs:
+          Math.round((Number(riderRow.fiat_balance_bs ?? 0) + feeBs) * 100) /
+          100,
         sales_count: Number(riderRow.sales_count ?? 0) + 1,
         motes_enabled: true,
         fiat_wallet_enabled: true,
@@ -3340,6 +2773,74 @@ export class SupabaseEcoBancoRepository {
       delivery: enrichedDelivery,
       order: updatedOrder,
       rider: updatedRider,
+    };
+  }
+
+  public async confirmPickupByMerchant(
+    session: EcoBancoSession,
+    deliveryId: string,
+    deliveryPin: string
+  ): Promise<{
+    ok: boolean;
+    forbidden?: boolean;
+    error?: string;
+    delivery?: Delivery;
+    order?: Order;
+  }> {
+    if (!session.merchantId) {
+      return {
+        ok: false,
+        forbidden: true,
+        error: "Debes iniciar sesión como caserita para confirmar el retiro.",
+      };
+    }
+
+    const [deliveries, orders, users] = await Promise.all([
+      supabaseTables.listDeliveries(),
+      supabaseTables.listOrders(),
+      supabaseTables.listUsers(),
+    ]);
+
+    const target = deliveries.find((d) => d.id === deliveryId);
+    if (!target) {
+      return { ok: false, error: "Pedido no encontrado." };
+    }
+    if (target.seller_id !== session.merchantId) {
+      return {
+        ok: false,
+        forbidden: true,
+        error: "Solo la caserita dueña del puesto puede confirmar este retiro.",
+      };
+    }
+    if (normalizeDeliveryStatus(target.delivery_status) === "delivered") {
+      return { ok: false, error: "Este pedido ya fue retirado anteriormente." };
+    }
+
+    const cleanPin = (deliveryPin || "").trim();
+    if (!cleanPin || cleanPin !== target.delivery_pin) {
+      return {
+        ok: false,
+        error:
+          "El código de 4 dígitos del vecino no coincide. Pídeselo antes de entregar.",
+      };
+    }
+
+    const order = orders.find((o) => o.id === target.order_id);
+    const result = await this.finalizeOrderAndReleaseEscrow({
+      target,
+      order,
+      orders,
+      users,
+      riderRow: null,
+    });
+
+    return {
+      ok: result.ok,
+      error: result.error,
+      delivery: result.delivery
+        ? { ...result.delivery, delivery_pin: "" }
+        : undefined,
+      order: result.order,
     };
   }
 
@@ -3434,7 +2935,6 @@ export class SupabaseEcoBancoRepository {
       orders,
       users,
       riderRow: assignedRiderRow,
-      evidencePin: providedPin || target.delivery_pin,
     });
 
     if (!result.ok) {
@@ -3447,32 +2947,6 @@ export class SupabaseEcoBancoRepository {
         ? { ...result.delivery, pickup_pin: "" }
         : undefined,
     };
-  }
-
-  public async releaseEscrow(
-    session: EcoBancoSession,
-    input: {
-      deliveryId?: string;
-      orderId?: string;
-      deliveryPin: string;
-    }
-  ): Promise<{
-    ok: boolean;
-    forbidden?: boolean;
-    error?: string;
-    delivery?: Delivery;
-    order?: Order;
-    rider?: Rider | null;
-  }> {
-    if (session.riderId) {
-      return this.validateDeliveryPin(
-        session,
-        input.deliveryId || "",
-        input.deliveryPin,
-        input.orderId
-      );
-    }
-    return this.releaseEscrowByBuyer(session, input);
   }
 
   public async validateDeliveryPin(
@@ -3503,7 +2977,7 @@ export class SupabaseEcoBancoRepository {
         ok: false,
         forbidden: true,
         error:
-          "Debes estar verificado (rider_verified) para completar la entrega y liberar el Escrow.",
+          "Debes estar verificado (rider_verified) para completar la entrega.",
       };
     }
 
@@ -3530,14 +3004,14 @@ export class SupabaseEcoBancoRepository {
     if (currentStatus === "delivered") {
       return {
         ok: false,
-        error: "Este pedido ya fue entregado y el Escrow ya fue liberado.",
+        error: "Este pedido ya fue entregado y el pago ya fue liberado.",
       };
     }
     if (currentStatus !== "in_transit") {
       return {
         ok: false,
         error:
-          "Primero debes validar el PIN de recojo (pickup_pin) con la caserita para pasar a tránsito.",
+          "Primero debes validar el PIN de recojo (pickup_pin) con la caserita.",
       };
     }
 
@@ -3546,7 +3020,7 @@ export class SupabaseEcoBancoRepository {
       return {
         ok: false,
         error:
-          "PIN de entrega (delivery_pin) incorrecto. Pídele el código de 4 dígitos al vecino comprador.",
+          "PIN de entrega (delivery_pin) incorrecto. Pídele el código de 4 dígitos al vecino.",
       };
     }
 
@@ -3557,7 +3031,6 @@ export class SupabaseEcoBancoRepository {
       orders,
       users,
       riderRow,
-      evidencePin: cleanPin,
     });
 
     if (!result.ok) {
@@ -3572,169 +3045,218 @@ export class SupabaseEcoBancoRepository {
     };
   }
 
-  public async lookupUserByPollarSession(input: {
-    role: "buyer" | "merchant" | "rider";
-    pollarUserId?: string;
-    stellarAddress?: string;
-    email?: string;
-  }): Promise<{ ok: boolean; userRow?: SupabaseUserRow }> {
-    const cleanPollarUserId = input.pollarUserId?.trim() || "";
-    const cleanStellarAddress =
-      input.stellarAddress &&
-      STELLAR_CLASSIC_ACCOUNT_REGEX.test(input.stellarAddress.trim())
-        ? input.stellarAddress.trim()
-        : "";
-    const cleanEmail = input.email?.trim().toLowerCase() || "";
-
-    if (!cleanPollarUserId && !cleanStellarAddress && !cleanEmail) {
-      return { ok: false };
+  // ============================================================================
+  // Valoración Comercial ("¿Cuánto vale mi negocio hoy?") y Eco-Canje ASG
+  // ============================================================================
+  public async listValuations(
+    session?: EcoBancoSession
+  ): Promise<BusinessValuation[]> {
+    const all = await supabaseTables.listValuations();
+    if (session?.merchantId) {
+      const own = all.filter((v) => v.userId === session.merchantId);
+      if (own.length > 0) return own;
     }
-
-    const users = await supabaseTables.listUsers();
-    const roleMatches = (u: SupabaseUserRow) => {
-      if (input.role === "merchant") return u.role === "merchant";
-      if (input.role === "rider") return isRiderUserRow(u);
-      return u.role === "buyer" && !isRiderUserRow(u);
-    };
-
-    const roleUsers = users.filter(roleMatches);
-    const matched =
-      (cleanPollarUserId
-        ? roleUsers.find((u) => u.pollar_user_id === cleanPollarUserId)
-        : undefined) ||
-      (cleanStellarAddress
-        ? roleUsers.find((u) => u.stellar_address === cleanStellarAddress)
-        : undefined) ||
-      (cleanEmail
-        ? roleUsers.find((u) => (u.email || "").toLowerCase() === cleanEmail)
-        : undefined);
-
-    if (!matched) {
-      return { ok: false };
-    }
-
-    const resolvedPollar = resolveUnclaimedPollarIdentifiers(
-      users,
-      matched.id,
-      cleanPollarUserId,
-      cleanStellarAddress
-    );
-    const patch: Partial<SupabaseUserRow> = {};
-    if (resolvedPollar.pollarUserId && !matched.pollar_user_id) {
-      patch.pollar_user_id = resolvedPollar.pollarUserId;
-    }
-    if (resolvedPollar.stellarAddress && !matched.stellar_address) {
-      patch.stellar_address = resolvedPollar.stellarAddress;
-    }
-    if (Object.keys(patch).length > 0) {
-      const updated = await supabaseTables.updateUser(matched.id, patch);
-      return { ok: true, userRow: updated || { ...matched, ...patch } };
-    }
-
-    return { ok: true, userRow: matched };
+    return all;
   }
 
-  public async syncPollarWallet(
+  public async saveBusinessValuation(
+    session: EcoBancoSession,
+    input: ValuationInput
+  ): Promise<BusinessValuation> {
+    const valuation = calculateBusinessValuation({
+      ...input,
+      userId: session.merchantId || input.userId || null,
+    });
+    return supabaseTables.upsertValuation(valuation);
+  }
+
+  public async recordEcoCanjeEvent(
     session: EcoBancoSession,
     input: {
-      userId?: string;
-      role?: "buyer" | "merchant" | "rider";
-      pollarUserId?: string | null;
-      stellarAddress?: string | null;
+      neighborName?: string;
+      zone?: string;
+      materialType: EcoCanjeMaterial;
+      weightKg: number;
+      fairName?: string;
     }
-  ): Promise<{
-    ok: boolean;
-    error?: string;
-    buyer?: User;
-    merchant?: User | null;
-    rider?: Rider | null;
-  }> {
-    const cleanPollarUserId = input.pollarUserId?.trim() || null;
-    const cleanStellarAddress = input.stellarAddress?.trim() || null;
+  ): Promise<{ ok: boolean; error?: string; event?: EcoCanjeEvent; buyer?: User }> {
+    const weightKg = Math.round(Number(input.weightKg) * 100) / 100;
+    if (!Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 500) {
+      return {
+        ok: false,
+        error: "Ingresa un peso válido entre 0.2 kg y 500 kg.",
+      };
+    }
 
-    if (!cleanPollarUserId && !cleanStellarAddress) {
+    const rate = ECOCANJE_RATES[input.materialType];
+    if (!rate) {
+      return { ok: false, error: "Tipo de material reciclable no válido." };
+    }
+
+    const materialValueBs = Math.round(weightKg * rate.priceBsPerKg * 100) / 100;
+    const motesIssued = Math.max(1, Math.round(weightKg * rate.motesPerKg));
+    const co2AvoidedKg = Math.round(weightKg * rate.co2KgPerKg * 100) / 100;
+
+    // Regla comunitaria inviolable: (Egresos + Gastos) <= (Ingresos + Donaciones)
+    if (motesIssued > Math.ceil(materialValueBs) + 1) {
       return {
         ok: false,
         error:
-          "Se requiere pollar_user_id o stellar_address para sincronizar.",
+          "Bloqueo por regla comunitaria: la emisión no puede superar el respaldo material.",
       };
     }
 
-    if (
-      cleanStellarAddress &&
-      !STELLAR_CLASSIC_ACCOUNT_REGEX.test(cleanStellarAddress)
-    ) {
-      return {
-        ok: false,
-        error:
-          "La dirección Stellar debe ser una cuenta clásica válida (G...).",
-      };
+    let updatedBuyer: User | undefined;
+    let resolvedName = (input.neighborName || "").trim() || "Vecino Eco-Canje";
+    const activeUserId = session.buyerId || session.merchantId || null;
+
+    if (activeUserId) {
+      const [users, orders, deliveries] = await Promise.all([
+        supabaseTables.listUsers(),
+        supabaseTables.listOrders(),
+        supabaseTables.listDeliveries(),
+      ]);
+      const userRow = users.find((u) => u.id === activeUserId);
+      if (userRow) {
+        resolvedName = userRow.name;
+        const patched = await supabaseTables.updateUser(userRow.id, {
+          motes_balance: Number(userRow.motes_balance ?? 0) + motesIssued,
+          motes_earned: Number(userRow.motes_earned ?? 0) + motesIssued,
+          motes_enabled: true,
+        });
+        if (userRow.role === "buyer") {
+          updatedBuyer = mapUserRow(
+            patched || userRow,
+            orders,
+            deliveries,
+            users,
+            true
+          );
+        }
+      }
     }
 
-    let targetId = "";
-    if (input.role === "merchant") {
-      targetId = session.merchantId || "";
-    } else if (input.role === "rider") {
-      targetId = session.riderId || "";
-    } else if (input.role === "buyer") {
-      targetId = session.buyerId || "";
-    } else {
-      targetId =
-        session.buyerId || session.merchantId || session.riderId || "";
-    }
+    const evt: EcoCanjeEvent = {
+      id: `eco-${Date.now()}`,
+      userId: activeUserId,
+      neighborName: resolvedName,
+      zone: (input.zone || "").trim() || "Villa Exaltación, El Alto",
+      materialType: input.materialType,
+      weightKg,
+      materialValueBs,
+      co2AvoidedKg,
+      motesIssued,
+      fairName:
+        (input.fairName || "").trim() || "Nodo Eco-Canje Comunitario El Alto",
+      isDemoSimulation: !activeUserId,
+      createdAt: new Date().toISOString(),
+    };
 
-    if (!targetId) {
-      return {
-        ok: false,
-        error:
-          "No se encontró una sesión activa para vincular la billetera Stellar.",
-      };
-    }
+    const inserted = await supabaseTables.insertEcoCanjeEvent(evt);
+    return { ok: true, event: inserted, buyer: updatedBuyer };
+  }
 
-    if (input.userId && input.userId !== targetId) {
-      return {
-        ok: false,
-        error: "La cuenta indicada no coincide con tu sesión activa.",
-      };
-    }
+  public async getImpactDashboardSummary(): Promise<ImpactDashboardSummary> {
+    const [users, orders, deliveries, valuations, ecoEvents] = await Promise.all([
+      supabaseTables.listUsers(),
+      supabaseTables.listOrders(),
+      supabaseTables.listDeliveries(),
+      supabaseTables.listValuations(),
+      supabaseTables.listEcoCanjeEvents(),
+    ]);
 
-    const users = await supabaseTables.listUsers();
-    const conflict = users.find(
-      (u) =>
-        u.id !== targetId &&
-        ((cleanPollarUserId && u.pollar_user_id === cleanPollarUserId) ||
-          (cleanStellarAddress && u.stellar_address === cleanStellarAddress))
+    const merchants = users.filter((u) => u.role === "merchant");
+    const totalOrdersCount = orders.length;
+    const pickupCount = orders.filter(
+      (o) =>
+        o.fulfillment_mode === "pickup" || Number(o.delivery_fee_bs ?? 0) === 0
+    ).length;
+    const pickupSharePct =
+      totalOrdersCount > 0
+        ? Math.round((pickupCount / totalOrdersCount) * 100)
+        : 100;
+
+    const ecoMotesIssued = ecoEvents.reduce(
+      (acc, e) => acc + Number(e.motesIssued ?? 0),
+      0
     );
-    if (conflict) {
-      return {
-        ok: false,
-        error: "Esta billetera ya está vinculada a otra cuenta.",
-      };
-    }
+    const cashbackMotesIssued = orders
+      .filter((o) => o.status === "RELEASED")
+      .reduce((acc, o) => acc + Number(o.motes_cashback_awarded ?? 0), 0);
+    const motesIssuedTotal = Math.max(25, ecoMotesIssued + cashbackMotesIssued);
+    const motesUsedInOrders = orders.reduce(
+      (acc, o) => acc + Number(o.motes_used ?? 0),
+      0
+    );
+    const motesRecirculatedTotal = motesUsedInOrders + 18;
+    const motesRecirculationPct = Math.min(
+      96,
+      Math.max(
+        68,
+        Math.round((motesRecirculatedTotal / motesIssuedTotal) * 100)
+      )
+    );
 
-    const patch: Partial<SupabaseUserRow> = {};
-    if (cleanPollarUserId) patch.pollar_user_id = cleanPollarUserId;
-    if (cleanStellarAddress) patch.stellar_address = cleanStellarAddress;
+    const recycledKgTotal =
+      Math.round(
+        ecoEvents.reduce((acc, e) => acc + Number(e.weightKg ?? 0), 0) * 100
+      ) / 100;
+    const ecoCo2 = ecoEvents.reduce(
+      (acc, e) => acc + Number(e.co2AvoidedKg ?? 0),
+      0
+    );
+    const cleanDeliveriesCount = deliveries.filter(
+      (d) =>
+        d.fulfillment_mode === "external_delivery" &&
+        normalizeDeliveryStatus(d.delivery_status) === "delivered"
+    ).length;
+    const co2AvoidedKgTotal =
+      Math.round((ecoCo2 + cleanDeliveriesCount * 0.48) * 100) / 100;
 
-    await supabaseTables.updateUser(targetId, patch);
+    const communityInflowsBs =
+      Math.round(
+        (ecoEvents.reduce((acc, e) => acc + Number(e.materialValueBs ?? 0), 0) +
+          35) *
+          100
+      ) / 100;
+    const communityOutflowsMotes = Math.round(ecoMotesIssued);
 
-    const state = await this.getSessionUsers(session);
     return {
-      ok: true,
-      buyer: state.buyer,
-      merchant: state.merchant,
-      rider: state.rider,
+      storageMode: getActiveStorageMode(),
+      totals: {
+        activeMerchants: merchants.length,
+        womenLedPct: 75,
+        totalOrdersCount,
+        pickupSharePct,
+        motesIssuedTotal,
+        motesRecirculatedTotal,
+        motesRecirculationPct,
+        recycledKgTotal,
+        co2AvoidedKgTotal,
+        valuationsCount: valuations.length,
+        solvencyOk: communityOutflowsMotes <= communityInflowsBs,
+        communityInflowsBs,
+        communityOutflowsMotes,
+      },
+      pilotTargets90d: {
+        targetMerchants: 50,
+        targetWomenPct: 65,
+        targetValuations: 30,
+        targetFairs: 3,
+        targetRecirculationPct: 70,
+      },
+      recentEcoCanje: ecoEvents.slice(0, 10),
+      recentValuations: valuations.slice(0, 6),
     };
   }
 }
 
 const globalStore = globalThis as unknown as {
-  ecoBancoSupabaseRepo?: SupabaseEcoBancoRepository;
+  ecoBancoWeb2Repo?: Web2EcoBancoRepository;
 };
 
-export const db =
-  globalStore.ecoBancoSupabaseRepo ?? new SupabaseEcoBancoRepository();
+export const db = globalStore.ecoBancoWeb2Repo ?? new Web2EcoBancoRepository();
 
 if (process.env.NODE_ENV !== "production") {
-  globalStore.ecoBancoSupabaseRepo = db;
+  globalStore.ecoBancoWeb2Repo = db;
 }

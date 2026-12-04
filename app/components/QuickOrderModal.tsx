@@ -4,11 +4,13 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Bike,
   CheckCircle2,
   Lock,
   MapPin,
   QrCode,
   ShieldCheck,
+  Sparkles,
   Store,
   User as UserIcon,
   Wallet,
@@ -27,45 +29,63 @@ import {
   sanitizeLocalPhoneInput,
 } from "@/app/lib/phone";
 import { BolivianPhoneField } from "@/app/components/QuickNeighborAuthForm";
-import { Product, User } from "@/app/types/ecobanco";
+import {
+  DeliveryZoneTier,
+  FulfillmentMode,
+  Product,
+  User,
+} from "@/app/types/ecobanco";
+
+const ZONE_TIERS: Array<{
+  tier: Exclude<DeliveryZoneTier, "pickup">;
+  label: string;
+  range: string;
+  feeBs: number;
+}> = [
+  { tier: "tramo_1", label: "Tramo 1 · Barrio cercano", range: "≤ 2 km", feeBs: 10 },
+  { tier: "tramo_2", label: "Tramo 2 · Inter-zonal", range: "2,1–4,5 km", feeBs: 13 },
+  { tier: "tramo_3", label: "Tramo 3 · Largo / Achocalla", range: "4,6–8 km", feeBs: 18 },
+];
+
+export interface OrderConfirmOptions {
+  fulfillmentMode: FulfillmentMode;
+  deliveryZoneTier: DeliveryZoneTier;
+  useMotesCopay: boolean;
+}
 
 interface QuickOrderModalProps {
   product: Product | null;
   buyer: User | null;
   quantity: number;
   specialNotes: string;
-  pollarDraft?: {
-    pollarUserId?: string | null;
-    stellarAddress?: string | null;
-  };
   isProcessing: boolean;
   processingLabel: string;
   externalError: string | null;
-  qrPendingNotice: string | null;
   hiddenForQr: boolean;
   onQuantityChange: (nextQty: number) => void;
   onSpecialNotesChange: (notes: string) => void;
   onBuyerUpdated: (buyer: User) => void;
-  onPayWithBalance: (method: "fiat" | "motes", buyerPin: string) => void;
-  onPayWithBankQr: (buyerPin: string) => void;
+  onPayWithBalance: (
+    method: "fiat" | "motes",
+    buyerPin: string,
+    options: OrderConfirmOptions
+  ) => void;
+  onPayWithBankQr: (
+    buyerPin: string,
+    totalExactBs: number,
+    options: OrderConfirmOptions
+  ) => void;
   onClose: () => void;
 }
 
-/**
- * Flujo directo de compra ("Pedir ahora") en máximo 2 pasos:
- * Paso 1: Confirmar dirección/referencia (y acceso rápido de Nombre + WhatsApp si es invitado).
- * Paso 2: Elegir pago (Saldo Libreta o QR Bancario).
- */
 export function QuickOrderModal({
   product,
   buyer,
   quantity,
   specialNotes,
-  pollarDraft,
   isProcessing,
   processingLabel,
   externalError,
-  qrPendingNotice,
   hiddenForQr,
   onQuantityChange,
   onSpecialNotesChange,
@@ -81,6 +101,11 @@ export function QuickOrderModal({
   const [pinInput, setPinInput] = useState<string>("");
   const [spendPinInput, setSpendPinInput] = useState<string>("");
   const [addressInput, setAddressInput] = useState<string>("");
+  const [fulfillmentMode, setFulfillmentMode] =
+    useState<FulfillmentMode>("pickup");
+  const [zoneTier, setZoneTier] =
+    useState<Exclude<DeliveryZoneTier, "pickup">>("tramo_1");
+  const [useMotesCopay, setUseMotesCopay] = useState<boolean>(false);
   const [stepError, setStepError] = useState<string | null>(null);
   const [isSavingStep, setIsSavingStep] = useState<boolean>(false);
   const [paymentChoice, setPaymentChoice] = useState<"wallet" | "qr">("qr");
@@ -98,6 +123,9 @@ export function QuickOrderModal({
     if (!product) return;
     setStep(1);
     setStepError(null);
+    setFulfillmentMode("pickup");
+    setZoneTier("tramo_1");
+    setUseMotesCopay(false);
     setNameInput(buyer?.name || "");
     setPhoneDigits(sanitizeLocalPhoneInput(buyer?.phone || ""));
     setPinInput("");
@@ -119,18 +147,47 @@ export function QuickOrderModal({
     }
   }, [buyer, product, nameInput, phoneDigits, addressInput]);
 
-  const totalBs = product
+  const productSubtotalBs = product
     ? Math.max(1, Math.round(Number(product.priceMotes) * quantity))
     : 0;
 
+  const selectedTierObj =
+    ZONE_TIERS.find((z) => z.tier === zoneTier) ?? ZONE_TIERS[0];
+  const baseDeliveryFeeBs =
+    fulfillmentMode === "pickup" ? 0 : selectedTierObj.feeBs;
+  const sellerVoucherDiscountBs =
+    fulfillmentMode === "external_delivery" &&
+    Number(product?.sellerFreeDeliveries ?? 0) > 0
+      ? Math.min(5, baseDeliveryFeeBs)
+      : 0;
+
   const buyerFiatBs = Number(buyer?.fiatBs ?? 0);
   const buyerMotes = Number(buyer?.motes ?? 0);
-  const buyerHasActiveMotes = Boolean(
-    buyer?.isProsumer || buyer?.motesEnabled || buyerMotes > 0
+
+  const maxCopayMotes =
+    fulfillmentMode === "external_delivery"
+      ? Math.min(
+          5,
+          Math.max(0, baseDeliveryFeeBs - sellerVoucherDiscountBs),
+          Math.floor(buyerMotes)
+        )
+      : 0;
+  const appliedCopayMotes = useMotesCopay ? maxCopayMotes : 0;
+
+  const totalBsToPay = Math.max(
+    0,
+    productSubtotalBs +
+      Math.max(0, baseDeliveryFeeBs - sellerVoucherDiscountBs) -
+      appliedCopayMotes
   );
-  const canPayWithFiat = Boolean(buyer?.isLoggedIn && buyerFiatBs >= totalBs);
+  const cashbackPreviewMotes = Math.max(1, Math.round(productSubtotalBs * 0.03));
+
+  const canPayWithFiat = Boolean(
+    buyer?.isLoggedIn && buyerFiatBs >= totalBsToPay
+  );
   const canPayWithMotes = Boolean(
-    buyer?.isLoggedIn && buyerHasActiveMotes && buyerMotes >= totalBs
+    buyer?.isLoggedIn &&
+      buyerMotes >= productSubtotalBs + Math.max(0, baseDeliveryFeeBs - sellerVoucherDiscountBs)
   );
   const canPayWithWallet = canPayWithFiat || canPayWithMotes;
 
@@ -153,12 +210,15 @@ export function QuickOrderModal({
     setStepError(null);
 
     const cleanAddress = addressInput.trim();
-    if (!cleanAddress) {
+    if (fulfillmentMode === "external_delivery" && !cleanAddress) {
       setStepError(
-        "Escribe tu dirección o referencia para que llegue el pedido (ej. frente a la plaza, puerta café)."
+        "Para envío independiente, escribe tu dirección o referencia (ej. frente a la plaza, puerta café)."
       );
       return;
     }
+
+    const effectiveAddress =
+      cleanAddress || "Retiro presencial en puesto (El Alto)";
 
     const needsIdentitySave = !hasValidIdentity || editingIdentity;
 
@@ -194,9 +254,7 @@ export function QuickOrderModal({
             name: cleanName,
             phone: normalizedPhone,
             pin: cleanPin,
-            deliveryAddress: cleanAddress,
-            pollar_user_id: pollarDraft?.pollarUserId || undefined,
-            stellar_address: pollarDraft?.stellarAddress || undefined,
+            deliveryAddress: effectiveAddress,
           }),
         });
         const data = await res.json();
@@ -218,7 +276,7 @@ export function QuickOrderModal({
         ""
       ).trim();
 
-      if (buyer && cleanAddress !== savedAddress) {
+      if (buyer && effectiveAddress !== savedAddress) {
         const normalizedBuyerPhone = normalizeBolivianPhone(buyer.phone);
         if (!normalizedBuyerPhone) {
           setEditingIdentity(true);
@@ -235,7 +293,7 @@ export function QuickOrderModal({
             action: "buyer_update_profile",
             name: buyer.name,
             phone: normalizedBuyerPhone,
-            deliveryAddress: cleanAddress,
+            deliveryAddress: effectiveAddress,
           }),
         });
         const data = await res.json();
@@ -263,15 +321,21 @@ export function QuickOrderModal({
       );
       return;
     }
+    const orderOpts: OrderConfirmOptions = {
+      fulfillmentMode,
+      deliveryZoneTier: fulfillmentMode === "pickup" ? "pickup" : zoneTier,
+      useMotesCopay: useMotesCopay && maxCopayMotes > 0,
+    };
+
     if (paymentChoice === "wallet" && canPayWithWallet) {
-      onPayWithBalance(walletCurrency, cleanSpendPin);
+      onPayWithBalance(walletCurrency, cleanSpendPin, orderOpts);
       return;
     }
-    onPayWithBankQr(cleanSpendPin);
+    onPayWithBankQr(cleanSpendPin, totalBsToPay, orderOpts);
   };
 
   const displayError = stepError || externalError;
-  const missingBs = Math.max(0, Math.ceil(totalBs - buyerFiatBs));
+  const missingBs = Math.max(0, Math.ceil(totalBsToPay - buyerFiatBs));
 
   return (
     <div
@@ -281,7 +345,6 @@ export function QuickOrderModal({
       className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-surface dark:bg-[#182822] border-2 border-earth-border dark:border-oro/45 shadow-warm-lg dark:shadow-gold-glow max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4">
-        {/* Cabecera del producto + indicador de 2 pasos */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {product.imageUrl ? (
@@ -304,7 +367,7 @@ export function QuickOrderModal({
                 {product.name}
               </h3>
               <p className="text-xs font-bold text-ink-muted dark:text-arena/80">
-                {formatBs(product.priceMotes)} · = {formatMotes(product.priceMotes)} c/u
+                {formatBs(product.priceMotes)} c/u · 0% comisión
               </p>
             </div>
           </div>
@@ -319,7 +382,6 @@ export function QuickOrderModal({
           </button>
         </div>
 
-        {/* Barra de progreso de 2 pasos */}
         <div className="grid grid-cols-2 gap-2">
           <div
             className={`px-3 py-2 rounded-2xl border text-xs font-extrabold flex items-center gap-2 ${
@@ -350,7 +412,7 @@ export function QuickOrderModal({
             >
               2
             </span>
-            <span>Paso 2 · Pago</span>
+            <span>Paso 2 · Pago 1-QR</span>
           </div>
         </div>
 
@@ -363,26 +425,20 @@ export function QuickOrderModal({
           </div>
         )}
 
-        {qrPendingNotice && (
-          <div className="p-3.5 rounded-2xl eco-alert-success text-xs sm:text-sm font-bold">
-            ⏳ {qrPendingNotice}
-          </div>
-        )}
-
         {step === 1 ? (
           <form onSubmit={handleStepOneSubmit} className="space-y-4">
-            {/* Cantidad + Total */}
+            {/* Cantidad + Subtotal */}
             <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border border-earth-border dark:border-oro/25 p-3.5 flex items-center justify-between gap-3">
               <div>
                 <span className="block text-xs font-extrabold uppercase text-ink-muted dark:text-arena/75">
-                  Cantidad
+                  Producto ({quantity} u.)
                 </span>
                 <div className="flex items-baseline gap-2">
                   <strong className="font-brand text-2xl text-ink dark:text-brillo">
-                    {formatBs(totalBs)}
+                    {formatBs(productSubtotalBs)}
                   </strong>
-                  <span className="text-xs font-extrabold text-[#8A5100] dark:text-oro">
-                    = {formatMotes(totalBs)}
+                  <span className="text-xs font-extrabold text-primary dark:text-[#69D86E]">
+                    +{cashbackPreviewMotes} MOTES cashback
                   </span>
                 </div>
               </div>
@@ -392,27 +448,130 @@ export function QuickOrderModal({
                   type="button"
                   aria-label="Restar cantidad"
                   onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
-                  className="w-12 h-12 rounded-2xl bg-surface dark:bg-bosque border-2 border-earth-border dark:border-oro/40 text-ink dark:text-arena font-extrabold text-2xl flex items-center justify-center active:scale-95"
+                  className="w-11 h-11 rounded-2xl bg-surface dark:bg-bosque border-2 border-earth-border dark:border-oro/40 text-ink dark:text-arena font-extrabold text-xl flex items-center justify-center active:scale-95"
                 >
                   −
                 </button>
-                <span className="w-8 text-center font-brand text-2xl text-ink dark:text-arena">
+                <span className="w-7 text-center font-brand text-2xl text-ink dark:text-arena">
                   {quantity}
                 </span>
                 <button
                   type="button"
                   aria-label="Sumar cantidad"
                   onClick={() => onQuantityChange(Math.min(20, quantity + 1))}
-                  className="w-12 h-12 rounded-2xl bg-sol dark:bg-gradient-to-r dark:from-oro dark:to-brillo text-ink dark:text-bosque font-extrabold text-2xl flex items-center justify-center active:scale-95"
+                  className="w-11 h-11 rounded-2xl bg-sol dark:bg-gradient-to-r dark:from-oro dark:to-brillo text-ink dark:text-bosque font-extrabold text-xl flex items-center justify-center active:scale-95"
                 >
                   +
                 </button>
               </div>
             </div>
 
-            {/* Identidad rápida protegida (Nombre + WhatsApp 8 dígitos + PIN 4 dígitos) */}
+            {/* Selector modalidad: Pick-up Bs 0 (por defecto) vs Envío Independiente Opcional */}
+            <div className="space-y-2">
+              <span className="block text-xs font-extrabold uppercase tracking-wide text-ink dark:text-arena">
+                ¿Cómo quieres recibir tu pedido?
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFulfillmentMode("pickup");
+                    setUseMotesCopay(false);
+                  }}
+                  className={`p-3 rounded-2xl border-2 text-left transition ${
+                    fulfillmentMode === "pickup"
+                      ? "bg-primary/10 dark:bg-brote/15 border-primary dark:border-brote"
+                      : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/25"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-sm font-extrabold text-ink dark:text-arena inline-flex items-center gap-1.5">
+                      <Store className="w-4 h-4 text-primary dark:text-[#69D86E]" />
+                      Retiro en puesto
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-brote text-bosque text-[11px] font-extrabold">
+                      Bs 0
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-ink-muted dark:text-arena/75 mt-1">
+                    Recomendado para tickets &lt;20 Bs. Recoge sin fila con tu PIN.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFulfillmentMode("external_delivery")}
+                  className={`p-3 rounded-2xl border-2 text-left transition ${
+                    fulfillmentMode === "external_delivery"
+                      ? "bg-sol/15 dark:bg-oro/20 border-sol dark:border-brillo"
+                      : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/25"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-sm font-extrabold text-ink dark:text-arena inline-flex items-center gap-1.5">
+                      <Bike className="w-4 h-4 text-[#9A5B00] dark:text-brillo" />
+                      Envío independiente
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-oro/25 text-[#7A4700] dark:text-brillo text-[11px] font-extrabold">
+                      Desde 10 Bs
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-ink-muted dark:text-arena/75 mt-1">
+                    Servicio externo opcional de repartidores independientes.
+                  </p>
+                </button>
+              </div>
+
+              {fulfillmentMode === "external_delivery" && (
+                <div className="rounded-2xl eco-inset p-3 space-y-2.5">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ZONE_TIERS.map((z) => (
+                      <button
+                        key={z.tier}
+                        type="button"
+                        onClick={() => setZoneTier(z.tier)}
+                        className={`p-2 rounded-xl border text-center transition ${
+                          zoneTier === z.tier
+                            ? "bg-oro text-bosque border-brillo font-extrabold"
+                            : "bg-surface dark:bg-bosque border-earth-border dark:border-oro/25 text-ink dark:text-arena font-bold"
+                        }`}
+                      >
+                        <span className="block text-xs">{z.range}</span>
+                        <span className="block font-brand text-base">
+                          {z.feeBs} Bs
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {sellerVoucherDiscountBs > 0 && (
+                    <p className="text-[11px] font-extrabold eco-text-green">
+                      🎉 Este puesto co-subsidia Bs {sellerVoucherDiscountBs} de tu
+                      envío con su Plan Aliado.
+                    </p>
+                  )}
+
+                  {maxCopayMotes > 0 && (
+                    <label className="flex items-center gap-2 text-xs font-bold eco-text cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useMotesCopay}
+                        onChange={(e) => setUseMotesCopay(e.target.checked)}
+                        className="w-4 h-4 accent-primary"
+                      />
+                      <span>
+                        Usar {maxCopayMotes} MOTES de reciclaje/cashback para
+                        ahorrar {maxCopayMotes} Bs en este envío
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+
             {!hasValidIdentity || editingIdentity ? (
-              <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border border-earth-border dark:border-oro/30 p-4 space-y-3.5">
+              <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border border-earth-border dark:border-oro/30 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold uppercase tracking-wide text-primary dark:text-[#69D86E]">
                     👤 Tus datos protegidos (WhatsApp + PIN)
@@ -435,7 +594,7 @@ export function QuickOrderModal({
                   >
                     Tu Nombre o apodo *
                   </label>
-                  <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] focus-within:border-primary dark:focus-within:border-brillo px-3.5">
+                  <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] px-3.5">
                     <UserIcon
                       className="w-5 h-5 text-ink-muted dark:text-brillo shrink-0 mr-2"
                       aria-hidden="true"
@@ -446,8 +605,8 @@ export function QuickOrderModal({
                       required
                       value={nameInput}
                       onChange={(e) => setNameInput(e.target.value)}
-                      placeholder="Ej. María Quispe"
-                      className="flex-1 min-w-0 min-h-[50px] bg-transparent text-base font-semibold text-ink dark:text-arena placeholder:text-ink-muted/60 focus:outline-none"
+                      placeholder="Ej. Mateo Quispe"
+                      className="flex-1 min-w-0 min-h-[48px] bg-transparent text-base font-semibold text-ink dark:text-arena focus:outline-none"
                     />
                   </div>
                 </div>
@@ -465,7 +624,7 @@ export function QuickOrderModal({
                   >
                     🔒 Tu PIN secreto de 4 números *
                   </label>
-                  <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] focus-within:border-primary dark:focus-within:border-brillo px-3.5">
+                  <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] px-3.5">
                     <Lock
                       className="w-5 h-5 text-ink-muted dark:text-brillo shrink-0 mr-2"
                       aria-hidden="true"
@@ -483,13 +642,9 @@ export function QuickOrderModal({
                         )
                       }
                       placeholder="Ej. 1234"
-                      className="flex-1 min-w-0 min-h-[50px] bg-transparent text-base font-extrabold tracking-[0.3em] text-ink dark:text-arena placeholder:tracking-normal placeholder:font-semibold placeholder:text-ink-muted/60 focus:outline-none"
+                      className="flex-1 min-w-0 min-h-[48px] bg-transparent text-base font-extrabold tracking-[0.3em] text-ink dark:text-arena focus:outline-none"
                     />
                   </div>
-                  <p className="text-xs font-semibold text-ink-muted dark:text-arena/75">
-                    Si eres nuevo, elige 4 números para proteger tu saldo. Si ya
-                    tienes cuenta, escribe tu PIN.
-                  </p>
                 </div>
               </div>
             ) : (
@@ -505,39 +660,39 @@ export function QuickOrderModal({
                 <button
                   type="button"
                   onClick={() => setEditingIdentity(true)}
-                  className="px-3 min-h-[40px] rounded-xl bg-surface dark:bg-bosque border border-earth-border dark:border-oro/35 text-xs font-extrabold text-ink dark:text-brillo shrink-0"
+                  className="px-3 min-h-[38px] rounded-xl bg-surface dark:bg-bosque border border-earth-border dark:border-oro/35 text-xs font-extrabold text-ink dark:text-brillo shrink-0"
                 >
                   Cambiar
                 </button>
               </div>
             )}
 
-            {/* Dirección o referencia de entrega */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="order-delivery-address"
-                className="block text-xs font-extrabold uppercase tracking-wide text-ink dark:text-arena"
-              >
-                📍 Dirección o referencia de entrega *
-              </label>
-              <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] focus-within:border-primary dark:focus-within:border-brillo px-3.5">
-                <MapPin
-                  className="w-5 h-5 text-aji dark:text-brillo shrink-0 mr-2"
-                  aria-hidden="true"
-                />
-                <input
-                  id="order-delivery-address"
-                  type="text"
-                  required
-                  value={addressInput}
-                  onChange={(e) => setAddressInput(e.target.value)}
-                  placeholder="Ej. Frente a la plaza, puerta café"
-                  className="flex-1 min-w-0 min-h-[52px] bg-transparent text-base font-semibold text-ink dark:text-arena placeholder:text-ink-muted/60 focus:outline-none"
-                />
+            {fulfillmentMode === "external_delivery" && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="order-delivery-address"
+                  className="block text-xs font-extrabold uppercase tracking-wide text-ink dark:text-arena"
+                >
+                  📍 Dirección o referencia de entrega *
+                </label>
+                <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] px-3.5">
+                  <MapPin
+                    className="w-5 h-5 text-aji dark:text-brillo shrink-0 mr-2"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="order-delivery-address"
+                    type="text"
+                    required
+                    value={addressInput}
+                    onChange={(e) => setAddressInput(e.target.value)}
+                    placeholder="Ej. Frente a la plaza, puerta café"
+                    className="flex-1 min-w-0 min-h-[48px] bg-transparent text-base font-semibold text-ink dark:text-arena focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Nota opcional para la caserita */}
             <div className="space-y-1.5">
               <label
                 htmlFor="order-special-notes"
@@ -552,7 +707,7 @@ export function QuickOrderModal({
                 value={specialNotes}
                 onChange={(e) => onSpecialNotesChange(e.target.value)}
                 placeholder="Ej. Sin cebolla, llajua aparte, bien calientito"
-                className="w-full min-h-[48px] px-3.5 rounded-2xl border border-earth-border dark:border-oro/35 bg-surface dark:bg-[#0D1714] text-sm sm:text-base text-ink dark:text-arena placeholder:text-ink-muted/60 focus:outline-none focus:border-primary dark:focus:border-brillo"
+                className="w-full min-h-[46px] px-3.5 rounded-2xl border border-earth-border dark:border-oro/35 bg-surface dark:bg-[#0D1714] text-sm text-ink dark:text-arena focus:outline-none"
               />
             </div>
 
@@ -562,56 +717,55 @@ export function QuickOrderModal({
               className="w-full min-h-[54px] px-5 py-3.5 rounded-2xl bg-aji hover:bg-aji-hover text-white dark:bg-gradient-to-r dark:from-oro dark:via-brillo dark:to-oro dark:text-bosque font-brand text-lg shadow-warm-card dark:shadow-gold-glow active:scale-[0.98] transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2"
             >
               <span>
-                {isSavingStep ? "Guardando entrega..." : "Elegir cómo pagar"}
+                {isSavingStep
+                  ? "Guardando..."
+                  : `Continuar al pago · ${formatBs(totalBsToPay)}`}
               </span>
               <ArrowRight className="w-5 h-5 shrink-0" aria-hidden="true" />
             </button>
           </form>
         ) : (
           <div className="space-y-4">
-            {/* Resumen compacto de entrega */}
             <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border border-earth-border dark:border-oro/25 px-4 py-3 flex items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <span className="block text-xs font-extrabold text-ink dark:text-arena truncate">
                   {quantity}x {product.name} ·{" "}
                   <strong className="text-primary dark:text-brillo">
-                    {formatBs(totalBs)}
-                  </strong>{" "}
-                  <span className="text-ink-muted dark:text-arena/70">
-                    ({formatMotes(totalBs)})
-                  </span>
+                    {formatBs(totalBsToPay)}
+                  </strong>
+                  {appliedCopayMotes > 0 && ` (+${appliedCopayMotes} MOTES)`}
                 </span>
                 <span className="block text-xs font-semibold text-ink-muted dark:text-arena/75 truncate">
-                  📍 {addressInput}
+                  {fulfillmentMode === "pickup"
+                    ? "🏪 Retiro en puesto (Pick-up Bs 0)"
+                    : `🚲 Envío independiente (${selectedTierObj.range}: ${baseDeliveryFeeBs} Bs)`}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="inline-flex items-center gap-1 px-3 min-h-[40px] rounded-xl bg-surface dark:bg-bosque border border-earth-border dark:border-oro/35 text-xs font-extrabold text-ink dark:text-arena shrink-0"
+                className="inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl bg-surface dark:bg-bosque border border-earth-border dark:border-oro/35 text-xs font-extrabold text-ink dark:text-arena shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Editar</span>
               </button>
             </div>
 
-            {/* Opciones de pago (máximo 2 opciones claras) */}
-            <div className="space-y-3" role="radiogroup" aria-label="Método de pago">
-              {/* Opción 1: Saldo Libreta */}
+            <div className="space-y-2.5" role="radiogroup" aria-label="Método de pago">
               <button
                 type="button"
                 disabled={!canPayWithWallet || isProcessing}
                 onClick={() => setPaymentChoice("wallet")}
-                className={`w-full text-left rounded-2xl p-4 border-2 transition-all flex items-start gap-3.5 ${
+                className={`w-full text-left rounded-2xl p-4 border-2 transition-all flex items-start gap-3 ${
                   !canPayWithWallet
                     ? "bg-surface-soft/70 dark:bg-[#14221D]/70 border-earth-border dark:border-oro/20 opacity-75 cursor-not-allowed"
                     : paymentChoice === "wallet"
                     ? "bg-primary/10 dark:bg-brote/15 border-primary dark:border-brote shadow-sm"
-                    : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/30 hover:border-primary"
+                    : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/30"
                 }`}
               >
-                <div className="w-11 h-11 rounded-2xl bg-primary/15 dark:bg-brote/25 text-primary dark:text-[#69D86E] flex items-center justify-center shrink-0">
-                  <Wallet className="w-6 h-6" aria-hidden="true" />
+                <div className="w-10 h-10 rounded-2xl bg-primary/15 dark:bg-brote/25 text-primary dark:text-[#69D86E] flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" aria-hidden="true" />
                 </div>
 
                 <div className="flex-1 min-w-0 space-y-1">
@@ -624,17 +778,15 @@ export function QuickOrderModal({
                         ✓ Te alcanza
                       </span>
                     ) : (
-                      <span className="px-2.5 py-0.5 rounded-full bg-surface dark:bg-bosque border border-earth-border dark:border-oro/30 text-ink-muted dark:text-arena/75 text-xs font-bold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-surface dark:bg-bosque border border-earth-border text-ink-muted text-xs font-bold">
                         Faltan {formatBs(missingBs)}
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs sm:text-sm font-semibold text-ink-muted dark:text-arena/80">
-                    Disponible: <strong>{formatBs(buyerFiatBs)}</strong>
-                    {buyerHasActiveMotes
-                      ? ` · ${formatMotes(buyerMotes)}`
-                      : ""}
+                  <p className="text-xs font-semibold text-ink-muted dark:text-arena/80">
+                    Disponible: <strong>{formatBs(buyerFiatBs)}</strong> ·{" "}
+                    <strong>{formatMotes(buyerMotes)}</strong>
                   </p>
 
                   {canPayWithFiat && canPayWithMotes && (
@@ -645,13 +797,13 @@ export function QuickOrderModal({
                           setPaymentChoice("wallet");
                           setWalletCurrency("fiat");
                         }}
-                        className={`px-3 py-1 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                        className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
                           walletCurrency === "fiat"
-                            ? "bg-primary text-white dark:bg-brote dark:text-bosque border-transparent"
-                            : "bg-surface dark:bg-bosque text-ink dark:text-arena border-earth-border dark:border-oro/30"
+                            ? "bg-primary text-white dark:bg-brote dark:text-bosque"
+                            : "bg-surface dark:bg-bosque text-ink dark:text-arena border border-earth-border"
                         }`}
                       >
-                        Usar {formatBs(buyerFiatBs)}
+                        Usar Bs ({formatBs(buyerFiatBs)})
                       </span>
                       <span
                         onClick={(e) => {
@@ -659,13 +811,13 @@ export function QuickOrderModal({
                           setPaymentChoice("wallet");
                           setWalletCurrency("motes");
                         }}
-                        className={`px-3 py-1 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                        className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
                           walletCurrency === "motes"
-                            ? "bg-sol text-ink dark:bg-oro dark:text-bosque border-transparent"
-                            : "bg-surface dark:bg-bosque text-ink dark:text-arena border-earth-border dark:border-oro/30"
+                            ? "bg-sol text-ink dark:bg-oro dark:text-bosque"
+                            : "bg-surface dark:bg-bosque text-ink dark:text-arena border border-earth-border"
                         }`}
                       >
-                        Usar {formatMotes(buyerMotes)}
+                        Usar MOTES ({formatMotes(buyerMotes)})
                       </span>
                     </div>
                   )}
@@ -673,60 +825,58 @@ export function QuickOrderModal({
 
                 {paymentChoice === "wallet" && canPayWithWallet && (
                   <CheckCircle2
-                    className="w-6 h-6 text-primary dark:text-[#69D86E] shrink-0 mt-1"
+                    className="w-5 h-5 text-primary dark:text-[#69D86E] shrink-0 mt-1"
                     aria-hidden="true"
                   />
                 )}
               </button>
 
-              {/* Opción 2: QR Bancario exacto */}
               <button
                 type="button"
                 disabled={isProcessing}
                 onClick={() => setPaymentChoice("qr")}
-                className={`w-full text-left rounded-2xl p-4 border-2 transition-all flex items-start gap-3.5 ${
+                className={`w-full text-left rounded-2xl p-4 border-2 transition-all flex items-start gap-3 ${
                   paymentChoice === "qr"
                     ? "bg-sol/15 dark:bg-oro/20 border-sol dark:border-brillo shadow-sm"
-                    : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/30 hover:border-sol"
+                    : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/30"
                 }`}
               >
-                <div className="w-11 h-11 rounded-2xl bg-sol/25 dark:bg-oro/25 text-[#8A5100] dark:text-brillo flex items-center justify-center shrink-0">
-                  <QrCode className="w-6 h-6" aria-hidden="true" />
+                <div className="w-10 h-10 rounded-2xl bg-sol/25 dark:bg-oro/25 text-[#8A5100] dark:text-brillo flex items-center justify-center shrink-0">
+                  <QrCode className="w-5 h-5" aria-hidden="true" />
                 </div>
 
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-brand text-lg text-ink dark:text-arena">
-                      QR Bancario ({formatBs(totalBs)})
+                      1 Solo QR Simple ({formatBs(totalBsToPay)})
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-sol/25 dark:bg-oro/25 text-[#8A5100] dark:text-brillo text-xs font-extrabold">
                       Monto exacto
                     </span>
                   </div>
-                  <p className="text-xs sm:text-sm font-semibold text-ink-muted dark:text-arena/80">
-                    Escanea o descarga el QR desde la app de tu banco · 0 Bs de
+                  <p className="text-xs font-semibold text-ink-muted dark:text-arena/80">
+                    Un único escaneo desde la app de tu banco en Bolivia · 0%
                     comisión.
                   </p>
                 </div>
 
                 {paymentChoice === "qr" && (
                   <CheckCircle2
-                    className="w-6 h-6 text-[#8A5100] dark:text-brillo shrink-0 mt-1"
+                    className="w-5 h-5 text-[#8A5100] dark:text-brillo shrink-0 mt-1"
                     aria-hidden="true"
                   />
                 )}
               </button>
             </div>
 
-            {/* Autorización con PIN personal antes de gastar saldo */}
-            <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border-2 border-earth-border dark:border-oro/35 p-4 space-y-2">
+            <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border-2 border-earth-border dark:border-oro/35 p-3.5 space-y-2">
               <label
                 htmlFor="order-spend-pin"
                 className="block text-xs font-extrabold uppercase tracking-wide text-ink dark:text-arena"
               >
                 🔒 Confirma tu PIN de 4 números para autorizar el pago *
               </label>
-              <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] focus-within:border-primary dark:focus-within:border-brillo px-3.5">
+              <div className="flex items-center rounded-2xl border-2 border-earth-border dark:border-oro/45 bg-surface dark:bg-[#0D1714] px-3.5">
                 <Lock
                   className="w-5 h-5 text-primary dark:text-brillo shrink-0 mr-2"
                   aria-hidden="true"
@@ -743,17 +893,21 @@ export function QuickOrderModal({
                     )
                   }
                   placeholder="Ingresa tu PIN de 4 números"
-                  className="flex-1 min-w-0 min-h-[50px] bg-transparent text-base font-extrabold tracking-[0.3em] text-ink dark:text-arena placeholder:tracking-normal placeholder:font-semibold placeholder:text-ink-muted/60 focus:outline-none"
+                  className="flex-1 min-w-0 min-h-[48px] bg-transparent text-base font-extrabold tracking-[0.3em] text-ink dark:text-arena focus:outline-none"
                 />
               </div>
-              <p className="text-xs font-semibold text-ink-muted dark:text-arena/75">
-                Protección comunitaria: nadie puede gastar el saldo de tu
-                Libreta sin tu PIN personal.
-              </p>
             </div>
 
-            {/* Sello Pago Protegido */}
-            <div className="rounded-2xl bg-primary/8 dark:bg-[#173023] border border-primary/30 dark:border-brote/50 p-3.5 flex items-start gap-2.5">
+            <div className="rounded-2xl eco-alert-success px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold">
+              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                Al completar recibirás{" "}
+                <strong>+{formatMotes(cashbackPreviewMotes)}</strong> de
+                Cashback Solidario (circuito cerrado).
+              </span>
+            </div>
+
+            <div className="rounded-2xl bg-primary/8 dark:bg-[#173023] border border-primary/30 dark:border-brote/50 p-3 flex items-start gap-2.5">
               <ShieldCheck
                 className="w-5 h-5 text-primary dark:text-[#69D86E] shrink-0 mt-0.5"
                 aria-hidden="true"
@@ -767,13 +921,13 @@ export function QuickOrderModal({
               type="button"
               disabled={isProcessing}
               onClick={handleConfirmPayment}
-              className="w-full min-h-[56px] px-5 py-4 rounded-2xl bg-primary hover:bg-primary-hover text-white dark:bg-gradient-to-r dark:from-oro dark:via-brillo dark:to-oro dark:text-bosque font-brand text-lg sm:text-xl shadow-warm-card dark:shadow-gold-glow active:scale-[0.98] transition-all disabled:opacity-65"
+              className="w-full min-h-[54px] px-5 py-3.5 rounded-2xl bg-primary hover:bg-primary-hover text-white dark:bg-gradient-to-r dark:from-oro dark:via-brillo dark:to-oro dark:text-bosque font-brand text-lg shadow-warm-card dark:shadow-gold-glow active:scale-[0.98] transition-all disabled:opacity-65"
             >
               {isProcessing
                 ? processingLabel
                 : paymentChoice === "wallet" && canPayWithWallet
-                ? `Confirmar pedido · ${formatBs(totalBs)}`
-                : `📲 Pagar ${formatBs(totalBs)} con QR Bancario`}
+                ? `Confirmar pedido · ${formatBs(totalBsToPay)}`
+                : `📲 Pagar ${formatBs(totalBsToPay)} con 1 Solo QR`}
             </button>
           </div>
         )}
