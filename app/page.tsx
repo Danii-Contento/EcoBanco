@@ -23,18 +23,17 @@ export default function HomePage() {
       <SessionResetOnHome />
 
       <div className="mx-auto max-w-5xl space-y-6 sm:space-y-8">
-        {/* Encabezado sutil: Logo oficial protagonista + Acceso Demo en 1 clic */}
-        <header className="flex items-center justify-between gap-3">
+        {/* Encabezado centrado: Logo en círculo verde + Botón Demo debajo */}
+        <header className="flex flex-col items-center justify-center gap-4 pt-1 pb-2 text-center">
           <EcoBancoLogo />
 
           <Link
             href="/demo"
-            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-emerald-700 px-3.5 py-2.5 text-xs sm:px-4 sm:text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-800 active:scale-95"
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#1A6B4E] px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#14553D] active:scale-95"
           >
             <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="sm:hidden">Demo (1 Clic)</span>
-            <span className="hidden sm:inline">Probar Demo (1 Clic)</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Probar Demo (1 Clic)</span>
+            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
           </Link>
         </header>
 
