@@ -165,7 +165,7 @@ export function OrderConfirmationCard({
           <div className="pt-1 text-xs font-bold">
             {isPickup ? (
               <span className="inline-block px-3 py-1 rounded-lg bg-brote/25 border border-brote text-arena">
-                🏪 Modalidad Pick-up presencial · Bs 0 de envío
+                🏪 Retiro gratis en el puesto · 0 Bs de envío
               </span>
             ) : (
               <span className="inline-block px-3 py-1 rounded-lg bg-oro/20 border border-oro/60 text-brillo">

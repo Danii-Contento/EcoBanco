@@ -631,7 +631,7 @@ export default function PanelRiderPage() {
                 </div>
               </div>
               <span className="inline-block px-3 py-1 rounded-full eco-card-gold text-xs font-extrabold uppercase tracking-wider eco-text-gold">
-                Capa 2 · Red Independiente Externa (Opcional)
+                Capa 3 · Entregas Ecológicas Independientes (Opcional)
               </span>
               <h1 className="font-brand text-2xl sm:text-3xl eco-text">
                 {authTab === "login"

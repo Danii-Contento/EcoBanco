@@ -19,15 +19,14 @@ type DemoRole = "buyer" | "merchant" | "rider";
 
 const MATURITY_COLUMNS = [
   {
-    badge: "Operativo Hoy (MVP Web2)",
+    badge: "Operativo Hoy",
     badgeClass:
       "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
     items: [
-      "Catálogo local y venta de productos con 0% de comisión.",
-      "Modalidad principal Pick-up Bs 0 en puesto + envíos opcionales por tramos (10 / 13 / 18 Bs).",
-      "Cobro en Bolivianos por QR Simple y custodia con doble PIN de entrega.",
-      "Motor interactivo ¿Cuánto vale mi negocio hoy? con Ficha Pre-Ocular imprimible.",
-      "Registrador de Eco-Canje y Tablero ASG con control de solvencia circular.",
+      "Capa 1: Venta directa en puestos con 0% de comisión y cobro QR Simple.",
+      "Retiro gratis en el puesto (0 Bs) + cálculo automático del Resumen de Negocio para microcrédito.",
+      "Capa 2: Ahorro vecinal (3% de cashback) y reciclaje Eco-Canje con puntos MOTES.",
+      "Capa 3: Envíos ecológicos opcionales en bicicleta o moto eléctrica (10 / 13 / 18 Bs).",
     ],
   },
   {
@@ -36,8 +35,8 @@ const MATURITY_COLUMNS = [
       "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
     items: [
       "Cohorte piloto de puestos liderados por mujeres en Villa Exaltación y Ciudad Satélite.",
-      "Ferias mensuales de Eco-Canje con acopio trazable PET, HDPE y cartón.",
-      "Validación en campo del ahorro de horas de evaluación con Fichas Pre-Oculares.",
+      "Ferias mensuales de Eco-Canje con acopio medible de PET, HDPE y cartón.",
+      "Validación en campo del ahorro de tiempo en evaluación crediticia con Resúmenes de Negocio.",
       "Planes opcionales Impulso (45 Bs/mes) y Aliado Pro (95 Bs/mes) con bonos de envío.",
     ],
   },
@@ -98,7 +97,7 @@ export default function DemoHubPage() {
             Inicio
           </Link>
           <span className="rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-            EcoBanco Bolivia · Recorrido Guiado 100% Web2
+            EcoBanco Bolivia · Recorrido Guiado en 1 Clic
           </span>
         </div>
 
@@ -113,8 +112,8 @@ export default function DemoHubPage() {
           </h1>
           <p className="mt-1.5 max-w-3xl text-sm text-stone-600 dark:text-stone-400">
             Inicia sesión instantánea como Vecino, Caserita o Repartidor
-            Independiente, o explora la Ficha Pre-Ocular Digital y el Tablero ASG
-            sin instalar extensiones ni billeteras externas.
+            Ecológico, o prueba el Resumen de mi Negocio y el Tablero de
+            Reciclaje directamente en línea.
           </p>
           {demoError && (
             <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
@@ -134,8 +133,8 @@ export default function DemoHubPage() {
                 1. Vecino Comprador
               </h2>
               <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
-                Compra en el Mercado del Barrio con Pick-up Bs 0 o envío por
-                tramos, co-pago en MOTES y 3% de cashback circular.
+                Compra en el Mercado del Barrio con retiro gratis en puesto (0
+                Bs) o envío opcional, y acumula 3% de ahorro en puntos MOTES.
               </p>
               <p className="mt-2 font-mono text-[11px] font-bold text-stone-500">
                 Credenciales demo: 70000001 · PIN 1234
@@ -163,8 +162,9 @@ export default function DemoHubPage() {
                 2. Caserita / Puesto
               </h2>
               <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
-                Administra productos con 0% comisión, valida retiros Pick-up por
-                PIN y calcula la Ficha Pre-Ocular del puesto.
+                Administra productos con 0% comisión, valida retiros en el
+                puesto con código PIN y calcula tu Resumen de Negocio para
+                crédito.
               </p>
               <p className="mt-2 font-mono text-[11px] font-bold text-stone-500">
                 Credenciales demo: 70000002 · PIN 1234
@@ -191,11 +191,11 @@ export default function DemoHubPage() {
                 <Bike className="h-5 w-5" />
               </div>
               <h2 className="mt-3 text-lg font-extrabold text-stone-900 dark:text-stone-100">
-                3. Repartidor Independiente
+                3. Repartidor Ecológico
               </h2>
               <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
-                Capa 2 externa sin vínculo laboral: acepta envíos opcionales al
-                100% de tarifa (10/13/18 Bs) y simula ahorro eléctrico.
+                Capa 3 (opcional y sin vínculo laboral): acepta entregas en bici
+                o moto eléctrica al 100% de tarifa (10/13/18 Bs) y simula ahorro.
               </p>
               <p className="mt-2 font-mono text-[11px] font-bold text-stone-500">
                 Credenciales demo: 70000003 · PIN 1234
@@ -228,7 +228,7 @@ export default function DemoHubPage() {
                   Módulo: ¿Cuánto vale mi negocio hoy?
                 </p>
                 <p className="text-xs text-stone-500">
-                  3 perfiles de El Alto + Ficha Pre-Ocular imprimible
+                  3 perfiles de El Alto + Resumen de Negocio imprimible
                 </p>
               </div>
             </div>
@@ -243,10 +243,10 @@ export default function DemoHubPage() {
               <Leaf className="h-6 w-6 text-teal-600" />
               <div>
                 <p className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
-                  Módulo: Eco-Canje y Tablero ASG
+                  Módulo: Eco-Canje y Tablero de Impacto
                 </p>
                 <p className="text-xs text-stone-500">
-                  PET/HDPE/cartón + solvencia de emisión MOTES
+                  Reciclaje de botellas y cartón + control de puntos MOTES
                 </p>
               </div>
             </div>
@@ -283,7 +283,7 @@ export default function DemoHubPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/25">
               <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                Ingreso retenido en EcoBanco (0% comisión)
+                EcoBanco (0% comisión · Retiro gratis 0 Bs / Envío opcional)
               </p>
               <p className="mt-1 text-2xl font-black text-emerald-900 dark:text-emerald-100">
                 {ecobancoKeptMonthlyBs.toLocaleString("es-BO")} Bs/mes

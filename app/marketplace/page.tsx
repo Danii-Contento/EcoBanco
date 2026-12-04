@@ -344,7 +344,7 @@ export default function MarketplacePage() {
               </span>
             </div>
             <p className="text-sm sm:text-base text-ink-muted dark:text-arena/85 font-medium leading-relaxed">
-              Retiro en puesto <strong>Pick-up Bs 0</strong> o envío opcional ·{" "}
+              Retiro gratis en el puesto <strong>(0 Bs)</strong> o envío opcional ·{" "}
               <strong className="text-primary dark:text-[#69D86E]">
                 {COMMUNITY_COPY.zeroCommission}
               </strong>

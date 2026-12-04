@@ -161,7 +161,7 @@ export default function PerfilUsuarioPage() {
   const handleShareWhatsApp = () => {
     if (!buyer?.referrals?.code) return;
     const text = encodeURIComponent(
-      `¡Hola! Te invito a pedir directo a las caseritas en EcoBanco Bolivia con 0% comisión y Pick-up Bs 0. Usa mi código: ${buyer.referrals.code}`
+      `¡Hola! Te invito a pedir directo a las caseritas en EcoBanco Bolivia con 0% comisión y retiro gratis en puesto (0 Bs). Usa mi código: ${buyer.referrals.code}`
     );
     if (typeof window !== "undefined") {
       window.open(`https://wa.me/?text=${text}`, "_blank", "noopener,noreferrer");
@@ -207,7 +207,7 @@ export default function PerfilUsuarioPage() {
           <div className="rounded-3xl bg-surface dark:bg-[#182822] border-2 border-earth-border dark:border-oro/40 shadow-warm-card dark:shadow-gold-glow p-5 sm:p-7 space-y-5">
             <QuickNeighborAuthForm
               title="Tu Libreta y Pedidos"
-              subtitle="Ingresa solo con tu nombre o apodo y tu WhatsApp de 8 dígitos para ver tus pedidos, códigos Pick-up / entrega o recargar QR."
+              subtitle="Ingresa solo con tu nombre o apodo y tu WhatsApp de 8 dígitos para ver tus pedidos, códigos de retiro/entrega o cargar saldo QR."
               submitLabel="Ver mi Libreta y Pedidos →"
               onAuthenticated={handleQuickAuthenticated}
             />
@@ -460,7 +460,7 @@ export default function PerfilUsuarioPage() {
                               </span>
                               <span className="px-2.5 py-0.5 rounded-full eco-alert-success text-xs font-extrabold">
                                 {isPickup && !isDelivered
-                                  ? "🏬 Retiro en puesto (Pick-up)"
+                                  ? "🏬 Retiro en puesto (0 Bs)"
                                   : delBadge.label}
                               </span>
                             </div>
@@ -526,7 +526,7 @@ export default function PerfilUsuarioPage() {
                             <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs">
                               {isPickup ? (
                                 <span className="px-3 py-1 rounded-lg bg-brote/25 border border-brote text-arena font-bold">
-                                  🏬 Pick-up en puesto · Bs 0 envío
+                                  🏬 Retiro gratis en puesto · 0 Bs envío
                                 </span>
                               ) : (
                                 <span className="text-arena/85 font-semibold">
@@ -563,7 +563,8 @@ export default function PerfilUsuarioPage() {
                 <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border border-earth-border dark:border-oro/25 p-5 text-center space-y-3">
                   <p className="text-sm text-ink-muted dark:text-arena/80">
                     Todavía no tienes pedidos aquí. Recuerda que puedes pedir
-                    directo en el Mercado del Barrio con retiro Pick-up Bs 0.
+                    directo en el Mercado del Barrio con retiro gratis en puesto
+                    (0 Bs).
                   </p>
                   <Link
                     href="/marketplace"
@@ -629,7 +630,7 @@ export default function PerfilUsuarioPage() {
                 href="/impacto"
                 className="inline-flex w-full items-center justify-center min-h-[48px] px-5 py-2.5 rounded-2xl bg-primary hover:bg-primary-hover text-white dark:bg-gradient-to-r dark:from-oro dark:to-brillo dark:text-bosque font-extrabold text-sm shadow transition"
               >
-                Registrar Eco-Canje y Ver Impacto ASG →
+                Registrar Eco-Canje y Ver Reciclaje →
               </Link>
             </section>
 

@@ -18,13 +18,13 @@ export const COMMUNITY_COPY = {
     "Circuito cerrado: se ganan por Cashback Solidario (3%) o Eco-Canje y solo circulan en bienes o co-pago de envíos.",
   rechargeCta: "Cargar con QR Simple",
   movementsCta: "Mis movimientos",
-  protectedBadge: "Pago Protegido Web2",
+  protectedBadge: "Compra Protegida EcoBanco",
   protectedSeal:
-    "Pago Protegido EcoBanco: tu monto queda resguardado por mandato de orden y se acredita 100% íntegro a la caserita al confirmar entrega o retiro.",
+    "Compra Protegida: tu dinero queda resguardado de forma segura y pasa 100% íntegro a la caserita cuando confirmas la entrega o retiro.",
   zeroCommission: "0% comisión por venta",
-  pickupFree: "Retiro en puesto (Pick-up): 0 Bs",
+  pickupFree: "Retiro gratis en el puesto (0 Bs)",
   externalDeliveryNote:
-    "Envío opcional por repartidores independientes externos desde 10 Bs (sin vínculo laboral).",
+    "Envío opcional en bici o moto eléctrica por repartidores independientes desde 10 Bs (sin vínculo laboral).",
   receiptLabel: "Comprobante",
   receiptSaved: "Comprobante guardado en tu libreta",
   defaultError: "Hubo un corte de señal, intenta nuevamente en un momento.",
@@ -103,7 +103,7 @@ export function getPaymentProtectionCopy(
     badgeLabel: isReleased
       ? "✅ Pago liberado"
       : isPickup
-        ? "🏬 Resguardado (Pick-up)"
+        ? "🏬 Resguardado (Retiro en puesto)"
         : `🛡️ ${COMMUNITY_COPY.protectedBadge}`,
     sellerLabel: isReleased
       ? "✅ 100% acreditado en tu libreta"
@@ -151,8 +151,8 @@ export function getProtectedPurchaseSteps(params: {
           active: false,
           label:
             roundedBs > 0
-              ? `Pago protegido asegurado (${roundedBs} Bs · Pick-up 0 Bs).`
-              : "Pago protegido asegurado (Retiro en puesto 0 Bs).",
+              ? `Compra protegida (${roundedBs} Bs · Retiro gratis 0 Bs).`
+              : "Compra protegida (Retiro gratis en el puesto 0 Bs).",
         },
         {
           num: 2,
@@ -175,8 +175,8 @@ export function getProtectedPurchaseSteps(params: {
           active: false,
           label:
             roundedBs > 0
-              ? `Pago protegido asegurado (${roundedBs} Bs · Envío independiente opcional).`
-              : "Pago protegido asegurado en EcoBanco Web2.",
+              ? `Compra protegida (${roundedBs} Bs · Envío independiente opcional).`
+              : "Compra protegida en EcoBanco.",
         },
         {
           num: 2,

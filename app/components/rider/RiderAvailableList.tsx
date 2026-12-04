@@ -32,7 +32,7 @@ export function RiderAvailableList({
   return (
     <section aria-label="Pedidos Disponibles" className="space-y-4">
       <div className="rounded-2xl border border-sky-300/60 bg-sky-50/75 px-4 py-3 text-xs font-semibold text-sky-900 dark:border-sky-800/50 dark:bg-sky-950/30 dark:text-sky-100">
-        🛵 <strong>Capa 2 · Red de Repartidores Independientes (Opcional):</strong>{" "}
+        🛵 <strong>Capa 3 · Economía Verde y Entregas Independientes (Opcional):</strong>{" "}
         prestación autónoma sin vínculo laboral. Cobras el{" "}
         <strong>100% de la tarifa</strong> por distancia (Tramo 1: 10 Bs ·
         Tramo 2: 13 Bs · Tramo 3: 18 Bs).

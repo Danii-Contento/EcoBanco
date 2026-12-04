@@ -79,7 +79,7 @@ export function CaseritaOrdersTab({
           </p>
           <p className="text-sm eco-text-muted leading-relaxed">
             Cuando un vecino compre de tu puesto, aparecerá aquí con su código
-            Pick-up o para entregar al repartidor.
+            de retiro en el puesto o para entregar al repartidor.
           </p>
         </div>
       ) : (
@@ -167,7 +167,7 @@ export function CaseritaOrdersTab({
                   <div className="rounded-2xl border-2 border-primary/40 dark:border-brote/50 bg-surface dark:bg-[#10201A] p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-extrabold uppercase tracking-wider eco-text-green">
-                        🏬 Pick-up en puesto · Valida el código del vecino
+                        🏬 Retiro en el puesto (0 Bs) · Valida el código del vecino
                       </span>
                       {del.pickup_pin && (
                         <span className="text-[11px] font-mono text-ink-muted dark:text-arena/65">

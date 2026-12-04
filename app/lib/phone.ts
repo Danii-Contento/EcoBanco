@@ -126,7 +126,7 @@ export function buildWhatsAppOrderUrl(
   const modeLabel =
     params.fulfillmentMode === "external_delivery" || feeBs > 0
       ? `Envío independiente (${feeBs} Bs)`
-      : "Retiro en puesto (Pick-up 0 Bs)";
+      : "Retiro gratis en el puesto (0 Bs)";
 
   const lines = [
     "¡Hola! Hice mi pedido en EcoBanco Bolivia 🌱",
@@ -134,7 +134,7 @@ export function buildWhatsAppOrderUrl(
     `Pedido: ${qty > 1 ? `${qty}x ` : ""}${params.productName}`,
     `Caserita: ${params.sellerName}`,
     `Modalidad: ${modeLabel}`,
-    `Total pagado: ${roundedBs} Bs${motesUsed > 0 ? ` + ${motesUsed} MOTES` : ""} · Pago Protegido Web2`,
+    `Total pagado: ${roundedBs} Bs${motesUsed > 0 ? ` + ${motesUsed} MOTES` : ""} · Compra Protegida EcoBanco`,
   ];
 
   if (params.deliveryAddress?.trim()) {

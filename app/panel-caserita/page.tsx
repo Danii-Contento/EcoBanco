@@ -1267,7 +1267,7 @@ export default function PanelCaseritaPage() {
                       Plan Base · 0 Bs
                     </p>
                     <p className="text-xs eco-text-muted">
-                      Catálogo + QR Simple + Pick-up Bs 0 + Valoración.
+                      Catálogo + QR Simple + Retiro gratis 0 Bs + Valoración.
                     </p>
                     <span className="inline-block text-[11px] font-bold eco-text">
                       {activePlan === "base" ? "✅ Activo" : "Incluido siempre"}

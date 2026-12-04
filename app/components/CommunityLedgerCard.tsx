@@ -210,7 +210,7 @@ export function CommunityLedgerCard({
           amountBs={rechargeAmountBs}
           subtitle={
             rechargeSubtitle ||
-            "Escanea o descarga este QR Simple en Bolivianos (Bs). 0% comisión y acreditación directa en tu libreta Web2."
+            "Escanea o descarga este QR Simple en Bolivianos (Bs). 0% comisión y acreditación directa en tu libreta de EcoBanco."
           }
           onQrCredited={(event) => {
             setIsRechargeModalOpen(false);

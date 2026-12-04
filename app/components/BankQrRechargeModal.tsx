@@ -195,7 +195,7 @@ export function BankQrRechargeModal({
         <div className="text-center space-y-1.5 pr-8">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full eco-alert-success text-xs font-extrabold">
             <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>QR Simple Bolivia · 100% Web2 · {COMMUNITY_COPY.zeroCommission}</span>
+            <span>QR Simple Bolivia · Directo en Bs · {COMMUNITY_COPY.zeroCommission}</span>
           </div>
           <h3 className="font-brand text-2xl eco-text">
             {isLockedExactOrder

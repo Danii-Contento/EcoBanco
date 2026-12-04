@@ -59,8 +59,8 @@ export function MarketplaceProductCard({
         <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-sol dark:bg-oro text-ink dark:text-bosque text-xs font-extrabold shadow">
           <span>
             {hasSubsidyVouchers
-              ? "🏪 Pick-up Bs 0 · Bono Bs 5 envío"
-              : "🏪 Pick-up Bs 0"}
+              ? "🏪 Retiro gratis · Bono Bs 5 envío"
+              : "🏪 Retiro gratis en puesto"}
           </span>
         </span>
       </div>

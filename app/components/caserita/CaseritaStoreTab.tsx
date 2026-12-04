@@ -26,7 +26,7 @@ const PLAN_LABELS: Record<
     badge: "🌱 Plan Base · 0 Bs/mes",
     title: "Comercio sin comisiones (0%)",
     summary:
-      "Publica productos, cobra directo por QR Simple y atiende Pick-up en puesto a Bs 0.",
+      "Publica productos, cobra directo por QR Simple y atiende retiros gratis en el puesto (0 Bs).",
   },
   impulso: {
     badge: "🚀 Plan Impulso · 45 Bs/mes",

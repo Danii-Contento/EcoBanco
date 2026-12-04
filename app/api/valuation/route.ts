@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
         {
           valuation,
           message:
-            "Valoración comercial actualizada y lista para tu Ficha Pre-Ocular Digital.",
+            "Valoración comercial actualizada y lista en tu Resumen de Negocio.",
         },
         { status: 201 }
       )

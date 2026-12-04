@@ -737,7 +737,7 @@ export function QuickOrderModal({
                 </span>
                 <span className="block text-xs font-semibold text-ink-muted dark:text-arena/75 truncate">
                   {fulfillmentMode === "pickup"
-                    ? "🏪 Retiro en puesto (Pick-up Bs 0)"
+                    ? "🏪 Retiro gratis en el puesto (0 Bs)"
                     : `🚲 Envío independiente (${selectedTierObj.range}: ${baseDeliveryFeeBs} Bs)`}
                 </span>
               </div>

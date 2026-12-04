@@ -161,7 +161,7 @@ export function BusinessValuationModule({
       } else {
         setSaveMessage(
           data.message ||
-            "Valoración guardada y Ficha Pre-Ocular actualizada."
+            "Valoración guardada y Resumen de tu Negocio actualizado."
         );
         if (data.valuation) {
           setSavedList((prev) => [data.valuation, ...prev.slice(0, 7)]);
@@ -193,15 +193,14 @@ export function BusinessValuationModule({
           <div className="space-y-1">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
               <Calculator className="h-3.5 w-3.5" />
-              Motor de Valoración Productiva · 100% Web2
+              Capa 1 · Calculadora de mi Negocio
             </span>
             <h2 className="text-xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100 sm:text-2xl">
               ¿Cuánto vale mi negocio hoy?
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400">
-              Convierte tu mercadería real, equipos, flujo mensual y reputación de
-              barrio en una Ficha Pre-Ocular Digital lista para presentar ante
-              cualquier entidad financiera.
+              Convierte tu mercadería real, equipos, flujo mensual y confianza en
+              tu barrio en un Resumen de Negocio claro para presentar al banco.
             </p>
           </div>
           <button
@@ -210,7 +209,7 @@ export function BusinessValuationModule({
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl border border-stone-300 bg-stone-50 px-4 py-2.5 text-sm font-bold text-stone-800 transition hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100 dark:hover:bg-stone-700"
           >
             <Printer className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-            Imprimir / PDF Ficha Pre-Ocular
+            Imprimir / Guardar PDF
           </button>
         </div>
 
@@ -482,10 +481,10 @@ export function BusinessValuationModule({
               className="mt-0.5 h-4 w-4 rounded accent-emerald-600"
             />
             <span>
-              <strong>Autorización voluntaria (Opt-in):</strong> confirmo que
-              deseo guardar esta estimación para generar mi{" "}
-              <em>Ficha Pre-Ocular Digital</em>. EcoBanco nunca comparte mis
-              datos sin mi consentimiento expreso.
+              <strong>Autorización voluntaria:</strong> confirmo que deseo
+              guardar esta estimación para generar el{" "}
+              <em>Resumen de mi Negocio</em>. EcoBanco nunca comparte mis
+              datos sin mi permiso expreso.
             </span>
           </label>
 
@@ -508,8 +507,8 @@ export function BusinessValuationModule({
           >
             <FileCheck2 className="h-4 w-4" />
             {saving
-              ? "Guardando Ficha Pre-Ocular..."
-              : "Guardar Valoración y Actualizar Ficha"}
+              ? "Guardando Resumen..."
+              : "Guardar Valoración y Actualizar Resumen"}
           </button>
         </form>
 
@@ -518,7 +517,7 @@ export function BusinessValuationModule({
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-4 dark:border-stone-800">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                Ficha Pre-Ocular Digital · EcoBanco Bolivia
+                Resumen de mi Negocio (para crédito) · EcoBanco Bolivia
               </p>
               <h3 className="mt-0.5 text-lg font-extrabold text-stone-900 dark:text-stone-100">
                 {valuation.storeName}
@@ -612,7 +611,7 @@ export function BusinessValuationModule({
             </div>
             <div className="rounded-2xl border border-stone-200 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-stone-950/60">
               <p className="text-[11px] font-bold text-stone-500">
-                4. Confianza Comunitaria (ICS)
+                4. Confianza en el Barrio
               </p>
               <p className="mt-1 text-lg font-extrabold text-stone-900 dark:text-stone-100">
                 {valuation.communityScoreIcs}/100
@@ -678,7 +677,7 @@ export function BusinessValuationModule({
           <div className="mb-3 flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-emerald-600" />
             <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
-              Fichas Pre-Oculares recientes en esta sesión
+              Resúmenes de Negocio recientes
             </h3>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
