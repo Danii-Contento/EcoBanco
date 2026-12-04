@@ -95,6 +95,17 @@ export default function MarketplacePage() {
           const userData = await userRes.json();
           if (userData.buyer) {
             setBuyer(userData.buyer);
+          } else if (
+            typeof window !== "undefined" &&
+            new URLSearchParams(window.location.search).get("demo") === "1"
+          ) {
+            const demoRes = await fetch("/api/demo", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ role: "buyer" }),
+            });
+            const demoData = demoRes.ok ? await demoRes.json() : {};
+            if (demoData.buyer) setBuyer(demoData.buyer);
           }
         }
       } catch (err) {

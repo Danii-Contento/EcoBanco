@@ -6,24 +6,17 @@
 
 ## Arquitectura en 3 Capas Separadas
 
-1. **Capa 1 · Comercio Vecinal (`0% comisión`)**
-   - Catálogo por zonas y categorías sin cargos por transacción ni intermediación.
-   - Modalidad principal predeterminada: **Retiro en puesto (`Pick-up Bs 0`)**, validado mediante PIN de 4 dígitos.
-   - Cobro en Bolivianos (Bs) mediante **QR Simple** y custodia operativa Web2.
-   - Planes opcionales de visibilidad y bonos de co-subsidio en Bs: **Plan Base (0 Bs)**, **Plan Impulso (45 Bs/mes · 3 bonos envío Bs 5)** y **Plan Aliado Pro (95 Bs/mes · 5 bonos envío Bs 5)**.
+1. **Capa 1 · Venta directa sin comisiones y evaluación crediticia**
+   - Catálogo por zonas y categorías con **0% de comisión** y **retiro gratis en el puesto (0 Bs)**.
+   - Cobro en Bolivianos directo cuenta a cuenta mediante **QR Simple**, sin retención ni custodia de fondos ni suscripciones.
+   - Calculadora **¿Cuánto vale mi negocio hoy? (`/valoracion`)**: valoriza mercadería al 65%, equipos al 80%, flujo neto mensual y confianza vecinal para emitir un Resumen de Negocio imprimible listo para evaluar crédito.
 
-2. **Capa 2 · Red de Repartidores Independientes (Externa y Opcional)**
-   - Prestación autónoma voluntaria **sin relación laboral ni dependencia económica**.
-   - Cuando el vecino solicita envío opcional fuera del puesto, el repartidor cobra el **100% de la tarifa** por distancia:
-     - `Tramo 1 (<= 2 km)`: **10 Bs**
-     - `Tramo 2 (2.1 – 4.5 km)`: **13 Bs**
-     - `Tramo 3 (4.6 – 8 km)`: **18 Bs**
-   - Incluye simulador interactivo de **Electromovilidad y Capacidad de Pago** comparando carga eléctrica (`Bs 1,80/día`) frente a gasolina (`Bs 6,96/L`).
+2. **Capa 2 · Economía circular y cashback con MOTES**
+   - **MOTES:** puntos internos de fidelidad obtenidos por **Cashback Solidario (3%, mín. 1 MOTE)** y reciclaje en ferias **Eco-Canje** (`/impacto`: PET cristal, HDPE, cartón, papel). Estrictamente **no convertibles a efectivo (`Bs/USD`)**, utilizables únicamente en productos de los puestos del barrio.
 
-3. **Capa 3 · Economía Circular, Eco-Canje y Valoración Productiva**
-   - **MOTES (circuito cerrado):** puntos internos de fidelidad obtenidos por **Cashback Solidario (3%, mín. 1 MOTE)** y reciclaje en ferias **Eco-Canje** (PET cristal, HDPE, cartón, papel). Estrictamente **no convertibles a efectivo (`Bs/USD`)**, regidos por la regla de solvencia `(Egresos + Gastos) <= (Ingresos + Donaciones)` y alerta anti-atesoramiento (`> 3 ciclos`).
-   - **¿Cuánto vale mi negocio hoy? (`/valoracion`):** motor determinístico que valoriza mercadería al 65%, equipos al 80%, flujo neto mensual y Confianza Comunitaria (ICS) para emitir una **Ficha Pre-Ocular Digital** imprimible (con consentimiento voluntario opt-in).
-   - **Tablero ASG (`/impacto`):** monitoreo en tiempo real de comercios activos, liderazgo femenino, porcentaje Pick-up Bs 0, kg reciclados, CO₂ evitado y solvencia circular.
+3. **Capa 3 · Economía verde y entregas sin contaminación (Opcional y Desligada)**
+   - Prestación autónoma voluntaria en bicicleta o moto eléctrica **sin relación laboral y sin vínculo con MOTES**.
+   - Tarifa por distancia pagada directo al repartidor (`10 Bs`, `13 Bs`, `18 Bs`) + simulador de ahorro eléctrico (`Bs 1,80/día` frente a gasolina).
 
 ---
 

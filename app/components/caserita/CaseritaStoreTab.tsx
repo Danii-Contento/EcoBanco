@@ -2,7 +2,7 @@
 
 import React from "react";
 import { formatBs } from "@/app/lib/friendlyCopy";
-import { MerchantPlanTier, Product, User } from "@/app/types/ecobanco";
+import { Product, User } from "@/app/types/ecobanco";
 
 interface CaseritaStoreTabProps {
   merchant: User;
@@ -18,33 +18,9 @@ interface CaseritaStoreTabProps {
   onDeleteProduct: (id: string) => void;
 }
 
-const PLAN_LABELS: Record<
-  MerchantPlanTier,
-  { badge: string; title: string; summary: string }
-> = {
-  base: {
-    badge: "🌱 Plan Base · 0 Bs/mes",
-    title: "Comercio sin comisiones (0%)",
-    summary:
-      "Publica productos, cobra directo por QR Simple y atiende retiros gratis en el puesto (0 Bs).",
-  },
-  impulso: {
-    badge: "🚀 Plan Impulso · 45 Bs/mes",
-    title: "Visibilidad local + 3 bonos envío Bs 5",
-    summary:
-      "Incluye 3 bonos promocionales de envío externo de Bs 5 y posicionamiento destacado.",
-  },
-  aliado_pro: {
-    badge: "⭐ Plan Aliado Pro · 95 Bs/mes",
-    title: "Prioridad + 5 bonos envío Bs 5",
-    summary:
-      "Incluye 5 bonos promocionales de envío externo de Bs 5 y sello Aliado Pro.",
-  },
-};
-
 /**
  * Pestaña "Mi Puesto" para caseritas: estado abierto/cerrado,
- * libreta, plan escalonado (0 / 45 / 95 Bs) y gestión de productos.
+ * registro sin comisiones ni suscripciones y gestión de productos.
  */
 export function CaseritaStoreTab({
   merchant,
@@ -59,12 +35,6 @@ export function CaseritaStoreTab({
   onOpenEditProduct,
   onDeleteProduct,
 }: CaseritaStoreTabProps) {
-  const planKey: MerchantPlanTier =
-    merchant.merchantPlan || (merchant.isProsumer ? "aliado_pro" : "base");
-  const planMeta = PLAN_LABELS[planKey] ?? PLAN_LABELS.base;
-  const remainingVouchers =
-    merchant.free_deliveries_remaining ?? merchant.freeDeliveries ?? 0;
-
   return (
     <div className="space-y-5">
       {/* Estado rápido del puesto */}
@@ -110,29 +80,23 @@ export function CaseritaStoreTab({
 
       {libretaSlot}
 
-      {/* Plan actual del puesto */}
+      {/* Puesto gratuito sin suscripciones ni retención */}
       <section
-        aria-label="Plan del puesto"
-        className={`rounded-2xl p-5 space-y-2.5 ${
-          planKey === "base" ? "eco-card-gold" : "eco-card-green"
-        }`}
+        aria-label="Condiciones del puesto"
+        className="rounded-2xl eco-card-green p-5 space-y-2.5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="px-2.5 py-1 rounded-full eco-alert-success text-xs font-extrabold uppercase">
-            {planMeta.badge}
-          </span>
-          {remainingVouchers > 0 && (
-            <span className="text-xs font-extrabold eco-text-green">
-              🎁 {remainingVouchers} bonos de envío Bs 5 disponibles
-            </span>
-          )}
-        </div>
+        <span className="inline-block px-2.5 py-1 rounded-full eco-alert-success text-xs font-extrabold uppercase">
+          🌱 100% Gratuito · 0% Comisión · Sin Suscripciones
+        </span>
 
-        <h3 className="font-brand text-lg eco-text">{planMeta.title}</h3>
+        <h3 className="font-brand text-lg eco-text">
+          Cobro directo cuenta a cuenta por QR Simple
+        </h3>
         <p className="text-xs sm:text-sm eco-text-muted leading-snug">
-          {planMeta.summary}{" "}
+          Sin cuotas mensuales ni cobros por venta. Los pagos van directo a tu
+          cuenta bancaria vía QR Simple y EcoBanco nunca retiene tu dinero.{" "}
           {merchant.bankQrUrl
-            ? "✅ QR bancario configurado."
+            ? "✅ QR bancario listo."
             : "Configura tu QR bancario en ⚙️ Configuración."}
         </p>
 
@@ -141,9 +105,7 @@ export function CaseritaStoreTab({
           onClick={onOpenConfig}
           className="min-h-[44px] inline-flex items-center text-xs sm:text-sm font-extrabold eco-text-gold underline"
         >
-          {planKey === "base"
-            ? "Ver Planes Opcionales (Impulso 45 Bs / Aliado Pro 95 Bs) →"
-            : "Administrar plan y QR en Configuración →"}
+          Configurar datos y QR bancario →
         </button>
       </section>
 

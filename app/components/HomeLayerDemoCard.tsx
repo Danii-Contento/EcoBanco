@@ -60,20 +60,17 @@ export function HomeLayerDemoCard({
       router.push(href);
       return;
     }
+    const demoHref = `${href}${href.includes("?") ? "&" : "?"}demo=1`;
     try {
       setBusy(true);
-      const res = await fetch("/api/demo", {
+      await fetch("/api/demo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role: demoRole }),
       });
-      if (res.ok) {
-        router.push(href);
-        return;
-      }
-      router.push(href);
+      router.push(demoHref);
     } catch {
-      router.push(href);
+      router.push(demoHref);
     } finally {
       setBusy(false);
     }

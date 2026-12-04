@@ -37,7 +37,7 @@ const MATURITY_COLUMNS = [
       "Cohorte piloto de puestos liderados por mujeres en Villa Exaltación y Ciudad Satélite.",
       "Ferias mensuales de Eco-Canje con acopio medible de PET, HDPE y cartón.",
       "Validación en campo del ahorro de tiempo en evaluación crediticia con Resúmenes de Negocio.",
-      "Planes opcionales Impulso (45 Bs/mes) y Aliado Pro (95 Bs/mes) con bonos de envío.",
+      "Uso 100% gratuito, 0% de comisión y sin suscripciones para puestos del barrio.",
     ],
   },
   {
@@ -134,7 +134,8 @@ export default function DemoHubPage() {
               </h2>
               <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                 Compra en el Mercado del Barrio con retiro gratis en puesto (0
-                Bs) o envío opcional, y acumula 3% de ahorro en puntos MOTES.
+                Bs) o envío opcional en bici o moto, y acumula 3% de ahorro en
+                puntos MOTES.
               </p>
               <p className="mt-2 font-mono text-[11px] font-bold text-stone-500">
                 Credenciales demo: 70000001 · PIN 1234
@@ -143,7 +144,7 @@ export default function DemoHubPage() {
             <button
               type="button"
               disabled={busyRole !== null}
-              onClick={() => void handleLaunchRole("buyer", "/marketplace")}
+              onClick={() => void handleLaunchRole("buyer", "/marketplace?demo=1")}
               className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 py-3 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
             >
               {busyRole === "buyer"
@@ -174,7 +175,7 @@ export default function DemoHubPage() {
               type="button"
               disabled={busyRole !== null}
               onClick={() =>
-                void handleLaunchRole("merchant", "/panel-caserita")
+                void handleLaunchRole("merchant", "/panel-caserita?demo=1")
               }
               className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-600 py-3 text-xs font-extrabold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
             >
@@ -195,7 +196,8 @@ export default function DemoHubPage() {
               </h2>
               <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
                 Capa 3 (opcional y sin vínculo laboral): acepta entregas en bici
-                o moto eléctrica al 100% de tarifa (10/13/18 Bs) y simula ahorro.
+                o moto eléctrica cobrando el 100% del envío directo al cliente
+                (10/13/18 Bs).
               </p>
               <p className="mt-2 font-mono text-[11px] font-bold text-stone-500">
                 Credenciales demo: 70000003 · PIN 1234
@@ -204,7 +206,7 @@ export default function DemoHubPage() {
             <button
               type="button"
               disabled={busyRole !== null}
-              onClick={() => void handleLaunchRole("rider", "/panel-rider")}
+              onClick={() => void handleLaunchRole("rider", "/panel-rider?demo=1")}
               className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 py-3 text-xs font-extrabold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
             >
               {busyRole === "rider"
@@ -299,7 +301,7 @@ export default function DemoHubPage() {
             </div>
             <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/50 dark:bg-amber-950/25">
               <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
-                Capital adicional retenido al año
+                Ahorro anual que queda en tu negocio
               </p>
               <p className="mt-1 text-2xl font-black text-amber-900 dark:text-amber-100">
                 +{annualSavingsBs.toLocaleString("es-BO")} Bs/año

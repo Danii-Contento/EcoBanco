@@ -134,7 +134,7 @@ export function buildWhatsAppOrderUrl(
     `Pedido: ${qty > 1 ? `${qty}x ` : ""}${params.productName}`,
     `Caserita: ${params.sellerName}`,
     `Modalidad: ${modeLabel}`,
-    `Total pagado: ${roundedBs} Bs${motesUsed > 0 ? ` + ${motesUsed} MOTES` : ""} · Compra Protegida EcoBanco`,
+    `Total pagado: ${roundedBs} Bs${motesUsed > 0 ? ` + ${motesUsed} MOTES` : ""} · Pago Directo QR al Puesto (Sin Retención)`,
   ];
 
   if (params.deliveryAddress?.trim()) {

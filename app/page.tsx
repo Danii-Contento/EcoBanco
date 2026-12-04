@@ -193,7 +193,8 @@ export default function HomePage() {
               Cada compra devuelve <strong>3% en MOTES</strong> y el reciclaje
               de botellas, cartón y papel suma aún más puntos. Los MOTES{" "}
               <strong>no se cambian por efectivo</strong>: circulan dentro del
-              barrio para comprar en puestos aliados o rebajar envíos.
+              barrio exclusivamente para comprar productos en los puestos
+              aliados.
             </p>
           </div>
 

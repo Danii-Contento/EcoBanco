@@ -441,9 +441,9 @@ function mapRiderRow(row: SupabaseUserRow, isSessionActive: boolean): Rider {
     riderVerified: Boolean(row.rider_verified),
     riderInviteCode: row.rider_invite_code || "",
     isLoggedIn: isSessionActive,
-    motesEnabled: true,
+    motesEnabled: false,
     fiatWalletEnabled: true,
-    motesEarned: Number(row.motes_earned ?? row.motes_balance ?? 0),
+    motesEarned: 0,
     fiatBs: Number(row.fiat_balance_bs ?? 0),
     completedDeliveries,
     createdAt: row.created_at,
@@ -1289,7 +1289,7 @@ export class Web2EcoBancoRepository {
       is_premium: false,
       merchant_plan: "base",
       fiat_wallet_enabled: true,
-      motes_enabled: true,
+      motes_enabled: false,
       qr_enabled: false,
       motes_balance: 0,
       fiat_balance_bs: 0,
@@ -1968,29 +1968,25 @@ export class Web2EcoBancoRepository {
     const sellerSubsidyBs = 0;
     const usedFreeDelivery = false;
 
-    // Co-pago circular opcional con MOTES en envíos (máx 5 MOTES)
-    const remainingDeliveryAfterSeller = Math.max(
-      0,
-      deliveryFeeBs - sellerSubsidyBs
-    );
-    const requestedCopayMotes =
-      orderOptions?.useMotesCopay && remainingDeliveryAfterSeller > 0
-        ? Math.min(
-            MAX_DELIVERY_COPAY_MOTES,
-            remainingDeliveryAfterSeller,
-            Math.floor(buyerMotes)
-          )
-        : 0;
+    // Cada reparto se paga directo en Bs según tramo; MOTES no descuentan ni pagan envíos
+    const remainingDeliveryAfterSeller = Math.max(0, deliveryFeeBs);
+    const requestedCopayMotes = 0;
 
-    let motesUsed = requestedCopayMotes;
-    let totalBsToPay =
-      productSubtotalBs + remainingDeliveryAfterSeller - requestedCopayMotes;
+    let motesUsed = 0;
+    let totalBsToPay = productSubtotalBs + remainingDeliveryAfterSeller;
 
-    let nextBuyerMotes = buyerMotes - requestedCopayMotes;
+    let nextBuyerMotes = buyerMotes;
     let nextBuyerFiat = buyerFiatBs;
 
     if (paymentMethod === "motes") {
-      const totalNeededMotes = productSubtotalBs + remainingDeliveryAfterSeller;
+      if (fulfillmentMode !== "pickup") {
+        return {
+          ok: false,
+          error:
+            "Los puntos MOTES solo se canjean por productos en retiro en puesto (sin envíos).",
+        };
+      }
+      const totalNeededMotes = productSubtotalBs;
       if (buyerMotes < totalNeededMotes) {
         return {
           ok: false,
@@ -2433,7 +2429,7 @@ export class Web2EcoBancoRepository {
       is_premium: false,
       merchant_plan: "base",
       fiat_wallet_enabled: true,
-      motes_enabled: true,
+      motes_enabled: false,
       qr_enabled: false,
       motes_balance: 0,
       fiat_balance_bs: 0,
@@ -2743,7 +2739,7 @@ export class Web2EcoBancoRepository {
           Math.round((Number(riderRow.fiat_balance_bs ?? 0) + feeBs) * 100) /
           100,
         sales_count: Number(riderRow.sales_count ?? 0) + 1,
-        motes_enabled: true,
+        motes_enabled: false,
         fiat_wallet_enabled: true,
       });
       updatedRider = mapRiderRow(updatedRiderRow || riderRow, true);

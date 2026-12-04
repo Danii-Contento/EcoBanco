@@ -34,10 +34,16 @@ export function purgeClientSessionStorage(): void {
   }
 }
 
+let initialNavigationChecked = false;
+
 export function isPageReloadNavigation(): boolean {
   if (typeof window === "undefined" || typeof performance === "undefined") {
     return false;
   }
+  if (initialNavigationChecked) {
+    return false;
+  }
+  initialNavigationChecked = true;
   const entries = performance.getEntriesByType(
     "navigation"
   ) as PerformanceNavigationTiming[];

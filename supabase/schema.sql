@@ -250,8 +250,8 @@ VALUES
     'rid-demo-eco-01', 'rider', 'Lucas Condori (Demo)', 'moto_electrica',
     'Repartidor independiente con movilidad eléctrica',
     'Av. Cívica #45, El Alto', 'Av. Cívica #45, El Alto', '',
-    TRUE, '+59170000003', '4321', TRUE, TRUE, TRUE,
-    'base', 42, 12, 0, 0,
+    TRUE, '+59170000003', '4321', TRUE, TRUE, FALSE,
+    'base', 42, 0, 0, 0,
     'ECO-R-DEMO', TRUE, 'ECO-R-DEMO', 'DEMO-CI-0001'
   )
 ON CONFLICT (id) DO NOTHING;

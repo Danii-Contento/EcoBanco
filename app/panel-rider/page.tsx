@@ -16,7 +16,6 @@ import {
   purgeClientSessionStorage,
   useDisconnectOnPageUnload,
 } from "@/app/lib/useDisconnectOnReload";
-import { CommunityLedgerCard } from "@/app/components/CommunityLedgerCard";
 import { ThemeToggleSetting } from "@/app/components/ThemeToggleSetting";
 import { RiderAvailableList } from "@/app/components/rider/RiderAvailableList";
 import { RiderActiveDeliveries } from "@/app/components/rider/RiderActiveDeliveries";
@@ -143,11 +142,14 @@ export default function PanelRiderPage() {
 
     let active = true;
     async function init() {
-      const forceLogin =
-        typeof window !== "undefined" &&
-        new URLSearchParams(window.location.search).get("login") === "1";
+      const search =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search)
+          : null;
+      const forceLogin = search?.get("login") === "1";
+      const isDemoPreview = search?.get("demo") === "1";
 
-      if (forceLogin || isPageReloadNavigation()) {
+      if (!isDemoPreview && (forceLogin || isPageReloadNavigation())) {
         if (forceLogin && typeof window !== "undefined") {
           window.history.replaceState(null, "", "/panel-rider");
         }
@@ -164,11 +166,22 @@ export default function PanelRiderPage() {
       }
 
       try {
-        const res = await fetch("/api/users");
-        const data = await res.json();
+        let res = await fetch("/api/users", { cache: "no-store" });
+        let data = await res.json();
         if (!active) return;
 
-        const loadedRider: Rider | null = data.rider || null;
+        let loadedRider: Rider | null = data.rider || null;
+        if ((!res.ok || !loadedRider?.isLoggedIn) && isDemoPreview) {
+          res = await fetch("/api/demo", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ role: "rider" }),
+          });
+          data = await res.json();
+          if (!active) return;
+          loadedRider = data.rider || null;
+        }
+
         if (res.ok && loadedRider?.isLoggedIn && loadedRider?.riderVerified) {
           setRider(loadedRider);
           syncRiderFields(loadedRider);
@@ -379,17 +392,17 @@ export default function PanelRiderPage() {
   };
 
   const handleRiderLogout = async (redirectHome = false) => {
-    await disconnectProfileSession(
-      redirectHome ? "logout_all" : "rider_logout"
-    );
+    if (redirectHome) {
+      void disconnectProfileSession("logout_all");
+      router.push("/");
+      return;
+    }
+    await disconnectProfileSession("rider_logout");
     resetToLoginState();
     setFeedbackMsg(null);
     setFeedbackError(null);
     setAuthError(null);
     setOnboardingError(null);
-    if (redirectHome) {
-      router.push("/");
-    }
   };
 
   const handleCopyInviteCode = async () => {
@@ -530,7 +543,7 @@ export default function PanelRiderPage() {
       setOrders(data.orders || []);
       setPinInputs((prev) => ({ ...prev, [deliveryId]: "" }));
       setFeedbackMsg(
-        "¡Entrega confirmada! El pago pasó a la caserita y tu ganancia ya está en tu libreta."
+        "¡Entrega confirmada! Cobro registrado en tu historial de ingresos directos."
       );
       setActiveTab("ganancias");
     } catch (err) {
@@ -951,7 +964,7 @@ export default function PanelRiderPage() {
                     className="w-full min-h-[56px] py-4 rounded-2xl bg-gradient-to-r from-brote via-[#5cd060] to-brote text-bosque font-brand text-lg sm:text-xl shadow-green-glow border-2 border-white/40 active:scale-95 transition disabled:opacity-60"
                   >
                     {isSubmittingOnboarding
-                      ? "Preparando tu libreta comunitaria..."
+                      ? "Activando tu credencial..."
                       : "Activar mi Credencial Oficial →"}
                   </button>
                 </form>
@@ -1049,13 +1062,13 @@ export default function PanelRiderPage() {
 
             <div className="text-right shrink-0">
               <span className="text-xs font-bold uppercase eco-text-muted block">
-                Ganado (100% tarifa)
+                Cobrado directo (Bs)
               </span>
               <span className="font-brand text-2xl eco-text-gold block">
                 {formatBs(totalEarnedBs)}
               </span>
               <span className="text-xs font-extrabold eco-text-green">
-                Red Independiente Externa
+                100% tarifa · Independiente
               </span>
             </div>
           </div>
@@ -1080,17 +1093,6 @@ export default function PanelRiderPage() {
                 </button>
               </div>
             </div>
-          )}
-
-          {rider?.isLoggedIn && (
-            <CommunityLedgerCard
-              role="rider"
-              compact
-              balanceBs={totalEarnedBs}
-              balanceMotes={rider.motesEarned ?? 0}
-              movementsCount={completedDeliveries.length}
-              onViewMovements={() => setActiveTab("ganancias")}
-            />
           )}
         </header>
 

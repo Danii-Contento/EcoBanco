@@ -78,10 +78,11 @@ export function RiderEarningsTab({
             </span>
           </div>
           <p className="text-xs font-bold eco-text">
-            🎁 {subsidizedCount} envíos con co-subsidio / cupón circular
+            💸 100% de la tarifa directo del cliente al repartidor (sin retención)
           </p>
           <p className="text-xs eco-text-muted mt-1">
-            Prestación autónoma externa · Sin exclusividad ni vínculo laboral
+            Prestación autónoma externa · Sin exclusividad, sin vínculo laboral y
+            sin vínculo con MOTES
           </p>
         </div>
       </div>

@@ -160,42 +160,32 @@ export function QuickOrderModal({
   const buyerFiatBs = Number(buyer?.fiatBs ?? 0);
   const buyerMotes = Number(buyer?.motes ?? 0);
 
-  const maxCopayMotes =
-    fulfillmentMode === "external_delivery"
-      ? Math.min(
-          5,
-          Math.max(0, baseDeliveryFeeBs - sellerVoucherDiscountBs),
-          Math.floor(buyerMotes)
-        )
-      : 0;
-  const appliedCopayMotes = useMotesCopay ? maxCopayMotes : 0;
+  const maxCopayMotes = 0;
+  const appliedCopayMotes = 0;
 
   const totalBsToPay = Math.max(
     0,
-    productSubtotalBs +
-      Math.max(0, baseDeliveryFeeBs - sellerVoucherDiscountBs) -
-      appliedCopayMotes
+    productSubtotalBs + Math.max(0, baseDeliveryFeeBs - sellerVoucherDiscountBs)
   );
   const cashbackPreviewMotes = Math.max(1, Math.round(productSubtotalBs * 0.03));
 
-  const canPayWithFiat = Boolean(
-    buyer?.isLoggedIn && buyerFiatBs >= totalBsToPay
-  );
+  const canPayWithFiat = false;
   const canPayWithMotes = Boolean(
     buyer?.isLoggedIn &&
-      buyerMotes >= productSubtotalBs + Math.max(0, baseDeliveryFeeBs - sellerVoucherDiscountBs)
+      fulfillmentMode === "pickup" &&
+      buyerMotes >= productSubtotalBs
   );
-  const canPayWithWallet = canPayWithFiat || canPayWithMotes;
+  const canPayWithWallet = canPayWithMotes;
 
   useEffect(() => {
     if (!product) return;
-    if (canPayWithWallet) {
+    if (canPayWithMotes) {
       setPaymentChoice("wallet");
-      setWalletCurrency(canPayWithFiat ? "fiat" : "motes");
+      setWalletCurrency("motes");
     } else {
       setPaymentChoice("qr");
     }
-  }, [product?.id, step, canPayWithWallet, canPayWithFiat]);
+  }, [product?.id, step, canPayWithMotes]);
 
   if (!product || hiddenForQr) {
     return null;
@@ -541,20 +531,6 @@ export function QuickOrderModal({
                     ))}
                   </div>
 
-                  {maxCopayMotes > 0 && (
-                    <label className="flex items-center gap-2 text-xs font-bold eco-text cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={useMotesCopay}
-                        onChange={(e) => setUseMotesCopay(e.target.checked)}
-                        className="w-4 h-4 accent-primary"
-                      />
-                      <span>
-                        Usar {maxCopayMotes} MOTES de reciclaje/cashback para
-                        ahorrar {maxCopayMotes} Bs en este envío
-                      </span>
-                    </label>
-                  )}
                 </div>
               )}
             </div>
@@ -743,85 +719,6 @@ export function QuickOrderModal({
             <div className="space-y-2.5" role="radiogroup" aria-label="Método de pago">
               <button
                 type="button"
-                disabled={!canPayWithWallet || isProcessing}
-                onClick={() => setPaymentChoice("wallet")}
-                className={`w-full text-left rounded-2xl p-4 border-2 transition-all flex items-start gap-3 ${
-                  !canPayWithWallet
-                    ? "bg-surface-soft/70 dark:bg-[#14221D]/70 border-earth-border dark:border-oro/20 opacity-75 cursor-not-allowed"
-                    : paymentChoice === "wallet"
-                    ? "bg-primary/10 dark:bg-brote/15 border-primary dark:border-brote shadow-sm"
-                    : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/30"
-                }`}
-              >
-                <div className="w-10 h-10 rounded-2xl bg-primary/15 dark:bg-brote/25 text-primary dark:text-[#69D86E] flex items-center justify-center shrink-0">
-                  <Wallet className="w-5 h-5" aria-hidden="true" />
-                </div>
-
-                <div className="flex-1 min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-brand text-lg text-ink dark:text-arena">
-                      Saldo en Mi Libreta
-                    </span>
-                    {canPayWithWallet ? (
-                      <span className="px-2.5 py-0.5 rounded-full bg-primary/15 dark:bg-brote/25 text-primary dark:text-[#69D86E] text-xs font-extrabold">
-                        ✓ Te alcanza
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-0.5 rounded-full bg-surface dark:bg-bosque border border-earth-border text-ink-muted text-xs font-bold">
-                        Faltan {formatBs(missingBs)}
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="text-xs font-semibold text-ink-muted dark:text-arena/80">
-                    Disponible: <strong>{formatBs(buyerFiatBs)}</strong> ·{" "}
-                    <strong>{formatMotes(buyerMotes)}</strong>
-                  </p>
-
-                  {canPayWithFiat && canPayWithMotes && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <span
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPaymentChoice("wallet");
-                          setWalletCurrency("fiat");
-                        }}
-                        className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                          walletCurrency === "fiat"
-                            ? "bg-primary text-white dark:bg-brote dark:text-bosque"
-                            : "bg-surface dark:bg-bosque text-ink dark:text-arena border border-earth-border"
-                        }`}
-                      >
-                        Usar Bs ({formatBs(buyerFiatBs)})
-                      </span>
-                      <span
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPaymentChoice("wallet");
-                          setWalletCurrency("motes");
-                        }}
-                        className={`px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer ${
-                          walletCurrency === "motes"
-                            ? "bg-sol text-ink dark:bg-oro dark:text-bosque"
-                            : "bg-surface dark:bg-bosque text-ink dark:text-arena border border-earth-border"
-                        }`}
-                      >
-                        Usar MOTES ({formatMotes(buyerMotes)})
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {paymentChoice === "wallet" && canPayWithWallet && (
-                  <CheckCircle2
-                    className="w-5 h-5 text-primary dark:text-[#69D86E] shrink-0 mt-1"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-
-              <button
-                type="button"
                 disabled={isProcessing}
                 onClick={() => setPaymentChoice("qr")}
                 className={`w-full text-left rounded-2xl p-4 border-2 transition-all flex items-start gap-3 ${
@@ -837,14 +734,14 @@ export function QuickOrderModal({
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-brand text-lg text-ink dark:text-arena">
-                      1 Solo QR Simple ({formatBs(totalBsToPay)})
+                      Pago Directo QR Simple ({formatBs(totalBsToPay)})
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-sol/25 dark:bg-oro/25 text-[#8A5100] dark:text-brillo text-xs font-extrabold">
-                      Monto exacto
+                      Sin retención
                     </span>
                   </div>
                   <p className="text-xs font-semibold text-ink-muted dark:text-arena/80">
-                    Un único escaneo desde la app de tu banco en Bolivia · 0%
+                    Pagas directo desde tu banco a la cuenta de la caserita · 0%
                     comisión.
                   </p>
                 </div>
@@ -856,6 +753,57 @@ export function QuickOrderModal({
                   />
                 )}
               </button>
+
+              {fulfillmentMode === "pickup" && (
+                <button
+                  type="button"
+                  disabled={!canPayWithMotes || isProcessing}
+                  onClick={() => {
+                    setPaymentChoice("wallet");
+                    setWalletCurrency("motes");
+                  }}
+                  className={`w-full text-left rounded-2xl p-4 border-2 transition-all flex items-start gap-3 ${
+                    !canPayWithMotes
+                      ? "bg-surface-soft/70 dark:bg-[#14221D]/70 border-earth-border dark:border-oro/20 opacity-75 cursor-not-allowed"
+                      : paymentChoice === "wallet"
+                      ? "bg-primary/10 dark:bg-brote/15 border-primary dark:border-brote shadow-sm"
+                      : "bg-surface dark:bg-[#14221D] border-earth-border dark:border-oro/30"
+                  }`}
+                >
+                  <div className="w-10 h-10 rounded-2xl bg-primary/15 dark:bg-brote/25 text-primary dark:text-[#69D86E] flex items-center justify-center shrink-0">
+                    <Wallet className="w-5 h-5" aria-hidden="true" />
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-brand text-lg text-ink dark:text-arena">
+                        Canjear Puntos MOTES
+                      </span>
+                      {canPayWithMotes ? (
+                        <span className="px-2.5 py-0.5 rounded-full bg-primary/15 dark:bg-brote/25 text-primary dark:text-[#69D86E] text-xs font-extrabold">
+                          ✓ Te alcanza
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full bg-surface dark:bg-bosque border border-earth-border text-ink-muted text-xs font-bold">
+                          Tienes {formatMotes(buyerMotes)}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs font-semibold text-ink-muted dark:text-arena/80">
+                      Usa tus puntos de ahorro barrial acumulados en puestos o
+                      reciclaje (retiro gratis en puesto).
+                    </p>
+                  </div>
+
+                  {paymentChoice === "wallet" && canPayWithMotes && (
+                    <CheckCircle2
+                      className="w-5 h-5 text-primary dark:text-[#69D86E] shrink-0 mt-1"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              )}
             </div>
 
             <div className="rounded-2xl bg-surface-soft dark:bg-[#14221D] border-2 border-earth-border dark:border-oro/35 p-3.5 space-y-2">

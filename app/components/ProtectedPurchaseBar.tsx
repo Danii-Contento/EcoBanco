@@ -30,7 +30,7 @@ export function ProtectedPurchaseBar({
 
   return (
     <div
-      aria-label="Compra Protegida EcoBanco"
+      aria-label="Seguimiento de Pedido Directo EcoBanco"
       className={`rounded-2xl eco-card-green ${
         compact ? "p-3 space-y-2.5" : "p-4 space-y-3"
       }`}

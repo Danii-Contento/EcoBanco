@@ -7,36 +7,36 @@
  */
 
 export const COMMUNITY_COPY = {
-  walletTitle: "Mi Libreta Comunitaria",
-  walletShort: "Mi Libreta",
-  balanceHeading: "Saldo Operativo y Puntos de Impacto",
-  balanceBsLabel: "Saldo Operativo (Bs)",
-  balanceMotesLabel: "Puntos de Impacto (MOTES)",
-  moteParity: "1 MOTE = 1 Bs en bienes locales",
-  moteParityDetail: "1 MOTE = 1 Bs dentro de la red · No convertible a efectivo",
+  walletTitle: "Mi Registro y Puntos",
+  walletShort: "Mi Registro",
+  balanceHeading: "Historial Directo y Puntos de Barrio",
+  balanceBsLabel: "Pagos Directos Registrados (Bs)",
+  balanceMotesLabel: "Puntos de Barrio (MOTES)",
+  moteParity: "1 MOTE = 1 Bs en puestos del barrio",
+  moteParityDetail: "1 MOTE = 1 Bs en bienes locales · No convertible a efectivo",
   moteClosedLoopRule:
-    "Circuito cerrado: se ganan por Cashback Solidario (3%) o Eco-Canje y solo circulan en bienes o co-pago de envíos.",
-  rechargeCta: "Cargar con QR Simple",
+    "Se ganan por compras en puestos (3%) o reciclaje en ferias Eco-Canje y solo se usan en productos de los puestos del barrio.",
+  rechargeCta: "Pagar Directo por QR Simple",
   movementsCta: "Mis movimientos",
-  protectedBadge: "Compra Protegida EcoBanco",
+  protectedBadge: "Pago Directo QR · Sin Retención",
   protectedSeal:
-    "Compra Protegida: tu dinero queda resguardado de forma segura y pasa 100% íntegro a la caserita cuando confirmas la entrega o retiro.",
+    "EcoBanco no retiene ni custodia dinero. El pago en Bolivianos va directo de tu banco a la cuenta bancaria de la caserita vía QR Simple; el código PIN solo confirma la entrega física.",
   zeroCommission: "0% comisión por venta",
   pickupFree: "Retiro gratis en el puesto (0 Bs)",
   externalDeliveryNote:
     "Envío opcional en bici o moto eléctrica por repartidores independientes desde 10 Bs (sin vínculo laboral).",
   receiptLabel: "Comprobante",
-  receiptSaved: "Comprobante guardado en tu libreta",
+  receiptSaved: "Comprobante registrado en tu historial",
   defaultError: "Hubo un corte de señal, intenta nuevamente en un momento.",
   protectedPaymentError:
-    "Hubo un corte de señal al confirmar tu Pago Protegido. Tu saldo está seguro, intenta nuevamente en un momento.",
+    "Hubo un corte de señal al registrar tu pedido. Intenta nuevamente en un momento.",
   rechargeAuthRequired:
-    "Inicia sesión con tu WhatsApp y PIN de 4 números para generar tu QR Simple.",
-  rechargeDuplicate: "Este comprobante QR ya fue acreditado anteriormente.",
+    "Inicia sesión con tu WhatsApp y PIN de 4 números para generar el QR del puesto.",
+  rechargeDuplicate: "Este comprobante QR ya fue registrado anteriormente.",
   rechargeFailed:
-    "No se pudo confirmar la recarga con QR Simple. Intenta nuevamente.",
+    "No se pudo verificar la transferencia QR Simple. Intenta nuevamente.",
   rechargePendingNotice:
-    "Tu pago con QR Simple está en verificación.",
+    "Tu pago directo por QR Simple está siendo verificado.",
 } as const;
 
 export type NormalizedDeliveryStatus = "pending" | "in_transit" | "delivered";
@@ -101,13 +101,13 @@ export function getPaymentProtectionCopy(
   return {
     isReleased,
     badgeLabel: isReleased
-      ? "✅ Pago liberado"
+      ? "✅ Entrega confirmada"
       : isPickup
-        ? "🏬 Resguardado (Retiro en puesto)"
-        : `🛡️ ${COMMUNITY_COPY.protectedBadge}`,
+        ? "🏪 Listo para retirar en puesto"
+        : "📋 Pedido registrado (Pago directo)",
     sellerLabel: isReleased
-      ? "✅ 100% acreditado en tu libreta"
-      : `🛡️ ${COMMUNITY_COPY.protectedBadge}`,
+      ? "✅ Entrega verificada"
+      : "🏦 Pago directo a tu cuenta bancaria",
   };
 }
 
@@ -151,8 +151,8 @@ export function getProtectedPurchaseSteps(params: {
           active: false,
           label:
             roundedBs > 0
-              ? `Compra protegida (${roundedBs} Bs · Retiro gratis 0 Bs).`
-              : "Compra protegida (Retiro gratis en el puesto 0 Bs).",
+              ? `Pedido registrado (${roundedBs} Bs · Pago directo QR al puesto, sin retención).`
+              : "Pedido registrado (Pago directo QR al puesto, sin retención).",
         },
         {
           num: 2,
@@ -165,7 +165,7 @@ export function getProtectedPurchaseSteps(params: {
           done: isDelivered,
           active: false,
           label:
-            "Retiras en el puesto con tu PIN → 100% acreditado a la caserita + Cashback MOTES.",
+            "Retiras en el puesto con tu PIN → Entrega verificada + ahorro en MOTES.",
         },
       ]
     : [
@@ -175,8 +175,8 @@ export function getProtectedPurchaseSteps(params: {
           active: false,
           label:
             roundedBs > 0
-              ? `Compra protegida (${roundedBs} Bs · Envío independiente opcional).`
-              : "Compra protegida en EcoBanco.",
+              ? `Pedido registrado (${roundedBs} Bs · Pago directo QR, envío opcional independiente).`
+              : "Pedido registrado (Pago directo en EcoBanco).",
         },
         {
           num: 2,
@@ -191,7 +191,7 @@ export function getProtectedPurchaseSteps(params: {
           done: isDelivered,
           active: isInTransit && !isDelivered,
           label:
-            "Pedido entregado con PIN → 100% a la caserita, 100% envío al repartidor + Cashback MOTES.",
+            "Entrega física confirmada con PIN → Cobro directo al repartidor + ahorro en MOTES.",
         },
       ];
 
@@ -214,27 +214,27 @@ export function getRechargeStatusLabel(state?: string | null): string {
     case "processing":
       return "Verificando transferencia QR";
     case "completed":
-      return "Saldo acreditado en tu libreta";
+      return "Pago QR verificado";
     case "failed":
     case "expired":
     case "cancelled":
-      return "La recarga no se completó";
+      return "El pago QR no se completó";
     default:
-      return "Recarga con QR Simple";
+      return "Pago Directo con QR Simple";
   }
 }
 
 export function getRechargeStatusMessage(state?: string | null): string {
   const normalized = (state || "").trim().toLowerCase();
   if (normalized === "completed") {
-    return "¡Listo! Tu saldo ya fue sumado a tu libreta comunitaria.";
+    return "¡Listo! Tu pago directo vía QR Simple fue verificado.";
   }
   if (normalized === "failed") {
     return COMMUNITY_COPY.rechargeFailed;
   }
   return `${getRechargeStatusLabel(
     state
-  )}. Apenas se confirme el QR, el saldo aparecerá en tu libreta.`;
+  )}. Una vez confirmado en tu banco, el pedido queda listo.`;
 }
 
 export function formatBs(amount?: number | string | null): string {

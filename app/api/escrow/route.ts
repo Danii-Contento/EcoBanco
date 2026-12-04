@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
         NextResponse.json(
           {
             message:
-              "Pago Protegido liberado con éxito (0% comisión). Fondos acreditados a la caserita + Cashback Solidario en MOTES.",
+              "Entrega confirmada con éxito (0% comisión, sin retención). Puntos MOTES sumados en el barrio.",
             delivery: releaseResult.delivery,
             order: releaseResult.order,
             rider: releaseResult.rider,

@@ -34,10 +34,6 @@ import {
 import { CommunityLedgerCard } from "@/app/components/CommunityLedgerCard";
 import { ProtectedPurchaseBar } from "@/app/components/ProtectedPurchaseBar";
 import {
-  BankQrRechargeModal,
-  QrCreditedEvent,
-} from "@/app/components/BankQrRechargeModal";
-import {
   BolivianPhoneField,
   QuickNeighborAuthForm,
 } from "@/app/components/QuickNeighborAuthForm";
@@ -53,9 +49,6 @@ export default function PerfilUsuarioPage() {
     "principal"
   );
 
-  const [referralBanner, setReferralBanner] = useState<string | null>(null);
-  const [rechargeOpen, setRechargeOpen] = useState<boolean>(false);
-  const [paymentFeedback, setPaymentFeedback] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Edición de Nombre, WhatsApp y Dirección
@@ -78,9 +71,24 @@ export default function PerfilUsuarioPage() {
   const loadBuyerData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const res = await fetch("/api/users", { cache: "no-store" });
-      const data = res.ok ? await res.json() : {};
-      const loadedBuyer: User | null = data.buyer || null;
+      let res = await fetch("/api/users", { cache: "no-store" });
+      let data = res.ok ? await res.json() : {};
+      let loadedBuyer: User | null = data.buyer || null;
+
+      const isDemoPreview =
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("demo") === "1";
+
+      if (!loadedBuyer?.isLoggedIn && isDemoPreview) {
+        res = await fetch("/api/demo", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: "buyer" }),
+        });
+        data = res.ok ? await res.json() : {};
+        loadedBuyer = data.buyer || null;
+      }
+
       setBuyer(loadedBuyer);
       syncFormFieldsFromBuyer(loadedBuyer);
     } catch {
@@ -158,19 +166,6 @@ export default function PerfilUsuarioPage() {
     }
   };
 
-  const handleShareWhatsApp = () => {
-    if (!buyer?.referrals?.code) return;
-    const text = encodeURIComponent(
-      `¡Hola! Te invito a pedir directo a las caseritas en EcoBanco Bolivia con 0% comisión y retiro gratis en puesto (0 Bs). Usa mi código: ${buyer.referrals.code}`
-    );
-    if (typeof window !== "undefined") {
-      window.open(`https://wa.me/?text=${text}`, "_blank", "noopener,noreferrer");
-    }
-    setReferralBanner(
-      `¡Código ${buyer.referrals.code} listo para compartir con tus vecinos!`
-    );
-  };
-
   if (isLoading) {
     return (
       <div className="min-h-screen eco-page font-sans px-4 py-8">
@@ -207,7 +202,7 @@ export default function PerfilUsuarioPage() {
           <div className="rounded-3xl bg-surface dark:bg-[#182822] border-2 border-earth-border dark:border-oro/40 shadow-warm-card dark:shadow-gold-glow p-5 sm:p-7 space-y-5">
             <QuickNeighborAuthForm
               title="Tu Libreta y Pedidos"
-              subtitle="Ingresa solo con tu nombre o apodo y tu WhatsApp de 8 dígitos para ver tus pedidos, códigos de retiro/entrega o cargar saldo QR."
+              subtitle="Ingresa solo con tu nombre o apodo y tu WhatsApp de 8 dígitos para ver tus pedidos, códigos de retiro/entrega o tus puntos MOTES."
               submitLabel="Ver mi Libreta y Pedidos →"
               onAuthenticated={handleQuickAuthenticated}
             />
@@ -576,28 +571,17 @@ export default function PerfilUsuarioPage() {
               )}
             </section>
 
-            {/* 2. Libreta Comunitaria Web2 */}
+            {/* 2. Registro Directo y Puntos MOTES */}
             <div className="space-y-3">
               <CommunityLedgerCard
                 role="buyer"
                 balanceBs={buyer.fiatBs ?? 0}
                 balanceMotes={buyer.motes ?? 0}
                 moteCyclesIdle={buyer.moteCyclesIdle ?? 0}
-                rechargeAmountBs={50}
                 movementsHref="#mis-movimientos"
                 movementsCount={buyer.transactions.length}
-                onOpenRecharge={() => {
-                  setPaymentError(null);
-                  setPaymentFeedback(null);
-                  setRechargeOpen(true);
-                }}
               />
 
-              {paymentFeedback && (
-                <div className="p-3.5 rounded-2xl eco-alert-success text-xs sm:text-sm font-bold">
-                  ✨ {paymentFeedback}
-                </div>
-              )}
               {paymentError && (
                 <div className="p-3.5 rounded-2xl eco-alert-error text-xs sm:text-sm font-bold">
                   ⚠️ {paymentError}
@@ -614,7 +598,7 @@ export default function PerfilUsuarioPage() {
                 <div className="space-y-1">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider eco-text-gold">
                     <Leaf className="h-3.5 w-3.5" />
-                    Economía Circular · Circuito Cerrado
+                    Economía Circular · Puntos de Barrio
                   </span>
                   <h2 className="font-brand text-2xl eco-text">
                     Gana MOTES con Eco-Canje
@@ -624,7 +608,7 @@ export default function PerfilUsuarioPage() {
               <p className="text-sm eco-text-muted leading-relaxed">
                 Entrega PET cristal, HDPE, cartón o papel en ferias barriales
                 para sumar MOTES de fidelidad (no convertibles a efectivo) y
-                usarlos en co-pago de entregas o premios en puestos aliados.
+                usarlos directamente en productos de los puestos del barrio.
               </p>
               <Link
                 href="/impacto"
@@ -633,69 +617,9 @@ export default function PerfilUsuarioPage() {
                 Registrar Eco-Canje y Ver Reciclaje →
               </Link>
             </section>
-
-            {/* 4. Invita a un vecino */}
-            {buyer.referrals.code && (
-              <section
-                aria-label="Invita a un vecino"
-                className="rounded-3xl eco-card-green p-5 space-y-3.5"
-              >
-                <div className="space-y-1">
-                  <h2 className="font-brand text-2xl eco-text">
-                    Invita a un vecino
-                  </h2>
-                  <p className="text-sm eco-text-muted">
-                    Comparte tu código barrial para que más vecinos compren
-                    directo a las caseritas sin comisiones.
-                  </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <div className="px-4 py-3 rounded-2xl eco-inset text-center font-mono font-extrabold text-xl eco-text-gold">
-                    {buyer.referrals.code}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleShareWhatsApp}
-                    className="flex-1 min-h-[50px] py-3.5 px-4 rounded-2xl bg-[#25D366] text-bosque font-extrabold text-sm uppercase tracking-wider shadow active:scale-95 transition"
-                  >
-                    📲 Compartir por WhatsApp
-                  </button>
-                </div>
-
-                {referralBanner && (
-                  <div className="p-3 rounded-2xl eco-alert-success text-sm font-bold">
-                    ✨ {referralBanner}
-                  </div>
-                )}
-              </section>
-            )}
           </>
         )}
       </main>
-
-      <BankQrRechargeModal
-        open={rechargeOpen}
-        role="buyer"
-        purpose="fiat_topup"
-        amountBs={50}
-        subtitle="Recarga saldo en Bolivianos (Bs) mediante QR Simple para tus compras del barrio."
-        onQrCredited={(event: QrCreditedEvent) => {
-          if (event.buyer) {
-            setBuyer(event.buyer);
-          }
-          setPaymentError(null);
-          setPaymentFeedback(
-            translateBackendMessage(event.message) ||
-              "¡Recarga confirmada y sumada a tu libreta vecinal!"
-          );
-          setRechargeOpen(false);
-        }}
-        onQrError={(errMsg) => {
-          setPaymentError(sanitizeUserError(errMsg));
-        }}
-        onClose={() => setRechargeOpen(false)}
-      />
     </div>
   );
 }

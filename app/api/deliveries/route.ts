@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
       return applyNoStoreHeaders(
         NextResponse.json({
           message:
-            "¡Retiro en puesto confirmado! El 100% pasó a tu libreta y el vecino recibió su Cashback Solidario en MOTES.",
+            "¡Retiro en puesto confirmado! Venta directa verificada (0% comisión, sin retención) y puntos MOTES sumados al vecino.",
           delivery: result.delivery,
           order: result.order,
           merchant: userState.merchant,
@@ -326,7 +326,7 @@ export async function POST(request: NextRequest) {
       return applyNoStoreHeaders(
         NextResponse.json({
           message:
-            "¡Entrega confirmada! El 100% del producto pasó a la caserita, tu tarifa completa está acreditada y el vecino recibió Cashback MOTES.",
+            "¡Entrega confirmada! Cobro directo al puesto y al repartidor verificado (sin retención), más puntos MOTES para el vecino.",
           delivery: result.delivery,
           order: result.order,
           rider: state.rider,
